@@ -1,0 +1,1010 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="TRI">
+<meta name="theme-color" content="#111111">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<title>TRI</title>
+<style>
+  html, body {
+    margin: 0; height: 100%; background: #111; overflow: hidden;
+    touch-action: none; -webkit-user-select: none; user-select: none;
+    -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+    font-family: system-ui, -apple-system, "PingFang SC", sans-serif; color: #F2EDE4;
+  }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  #hint {
+    position: fixed; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) + 28px);
+    text-align: center; font-size: 13px; letter-spacing: 1px; opacity: 0;
+    transition: opacity 1.2s; pointer-events: none;
+  }
+  #menuBtn {
+    position: fixed; right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom));
+    width: 44px; height: 44px; border: 0; background: none; color: #F2EDE4;
+    opacity: .22; font-size: 20px; letter-spacing: 1px; padding: 0;
+  }
+  #panel {
+    position: fixed; right: max(12px, env(safe-area-inset-right));
+    bottom: calc(max(12px, env(safe-area-inset-bottom)) + 50px);
+    background: #1a1a1a; border: 1px solid #2b2b2b; border-radius: 14px;
+    padding: 6px 0; min-width: 240px; display: none;
+  }
+  #panel.open { display: block; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 10px 16px; font-size: 15px; }
+  .row small { display: block; opacity: .45; font-size: 12px; margin-top: 2px; }
+  .sw {
+    appearance: none; -webkit-appearance: none; margin: 0; flex: none;
+    width: 42px; height: 24px; border-radius: 12px; background: #333; position: relative; transition: background .2s;
+  }
+  .sw::after {
+    content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px;
+    border-radius: 50%; background: #F2EDE4; transition: transform .2s;
+  }
+  .sw:checked { background: #FF9F5A; }
+  .sw:checked::after { transform: translateX(18px); }
+  .sw:disabled { opacity: .3; }
+  .btn { background: none; border: 1px solid #3a3a3a; color: #F2EDE4; border-radius: 8px; padding: 5px 10px; font-size: 13px; }
+  #note { padding: 4px 16px 8px; font-size: 12px; opacity: .45; max-width: 220px; }
+  #toast {
+    position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 20px); transform: translateX(-50%);
+    background: #1a1a1a; border: 1px solid #2b2b2b; border-radius: 10px; padding: 8px 14px;
+    font-size: 13px; opacity: 0; transition: opacity .3s; pointer-events: none; white-space: nowrap;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hint">摸摸耳朵 · 点一下 · 长按 · 拖一拖 · 双击</div>
+<button id="menuBtn" aria-label="设置">···</button>
+<div id="panel">
+  <label class="row"><span>声音感知<small>跟着音乐弹，被吓一跳</small></span><input type="checkbox" class="sw" id="optMic"></label>
+  <label class="row"><span>动作感知<small>拍桌子、摇手机</small></span><input type="checkbox" class="sw" id="optMotion"></label>
+  <label class="row"><span>屏幕常亮</span><input type="checkbox" class="sw" id="optWake"></label>
+  <label class="row"><span>模拟夜晚<small>更容易犯困</small></span><input type="checkbox" class="sw" id="optNight"></label>
+  <div class="row"><span>自己玩<small>平时没人理它就会自己玩</small></span><button class="btn" id="btnPlay">现在玩</button></div>
+  <div class="row"><span>测试</span><button class="btn" id="btnSleep">哄它睡觉</button></div>
+  <div id="note"></div>
+</div>
+<div id="toast"></div>
+
+<script>
+(() => {
+'use strict';
+
+// ---------- canvas & layout ----------
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+let W = 0, H = 0, DPR = 1, U = 1, BX = 0, BY = 0;
+
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 3);
+  W = innerWidth; H = innerHeight;
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  U = Math.min(W / 300, H / 330);      // 1 unit = U px; body is 184 x 160 units
+  BX = W / 2;
+  BY = H / 2 + 80 * U;                 // screen position of the body's base centre
+}
+addEventListener('resize', resize);
+resize();
+
+// ---------- springs ----------
+class Spring {
+  constructor(x, k, c) { this.x = x; this.t = x; this.v = 0; this.k = k; this.c = c; }
+  step(dt) { this.v += (this.k * (this.t - this.x) - this.c * this.v) * dt; this.x += this.v * dt; }
+}
+const P = {
+  sy:   new Spring(1, 300, 11),   // vertical scale (squash / stretch)
+  rot:  new Spring(0, 140, 13),   // lean
+  spin: new Spring(0, 60, 11),    // full turns from double tap
+  ox:   new Spring(0, 160, 15),   // body offset (units)
+  oy:   new Spring(0, 220, 14),
+  earL: new Spring(0, 220, 10),   // ear perk angle: + upright, - droop
+  earR: new Spring(0, 220, 10),
+  lenL: new Spring(1, 200, 12),
+  lenR: new Spring(1, 200, 12),
+  eyeH: new Spring(8, 900, 50),   // eye half-height
+  eyeW: new Spring(7, 400, 30),   // half-width when eye is a horizontal line
+  lx:   new Spring(0, 120, 16),   // gaze offset
+  ly:   new Spring(0, 120, 16),
+  glow: new Spring(1, 4, 4),      // overall brightness (dims while asleep)
+  cross: new Spring(0, 120, 16),  // eyes pulled inward (cross-eyed)
+};
+const springs = Object.values(P);
+
+// ---------- state ----------
+const now0 = performance.now();
+let lastInteract = now0;
+let sleeping = false;
+let expr = 'normal', exprUntil = 0;
+let blinkUntil = 0, nextBlink = now0 + 2500;
+let nextWander = now0 + 1500, wanderX = 0, wanderY = 0;
+let nextTwitch = now0 + 5000;
+let nextCurious = now0 + 20000;
+let pointer = { x: 0, y: 0, t: -1e9 };
+let press = null;          // active gesture on the pet
+let lastTap = { t: -1e9 };
+let pettingUntil = 0;
+let dizzyUntil = 0;
+let nightSim = false;
+const zs = [];             // floating "z" while asleep
+let nextZ = 0;
+
+function setExpr(name, ms) { expr = name; exprUntil = performance.now() + ms; }
+function poke(now) {       // any sign of company
+  lastInteract = now;
+  stopAct();
+  if (sleeping) { sleeping = false; setExpr('surprised', 900); P.oy.v -= 260; }
+}
+function isNight() {
+  if (nightSim) return true;
+  const h = new Date().getHours();
+  return h >= 23 || h < 7;
+}
+function baseExpr(now) {
+  const idle = (now - lastInteract) / 1000;
+  const k = isNight() ? 0.35 : 1;
+  if (sleeping || idle > 300 * k) { sleeping = true; return 'sleep'; }
+  if (idle > 150 * k) return 'sleepy';
+  if (idle > 45 * k) return 'bored';
+  return 'normal';
+}
+function curExpr(now) { return now < exprUntil ? expr : baseExpr(now); }
+
+// ---------- geometry ----------
+// Local coords: base centre at (0,0), apex at (0,-160), y grows downward.
+const A = [0, -160], B = [92, 0], C = [-92, 0];
+const EAR = {
+  L: { r1: [-17.9, -129], r2: [-35.8, -98], v: [-37.15, -46.5], dir: 1 },
+  R: { r1: [17.9, -129],  r2: [35.8, -98],  v: [37.15, -46.5],  dir: -1 },
+};
+let T = { sx: 1, sy: 1, r: 0, ox: 0, oy: 0 };
+
+function tf(x, y) {
+  const x1 = x * T.sx, y1 = y * T.sy;
+  const cy = -60 * T.sy;                         // rotate around the centroid
+  const dy = y1 - cy, c = Math.cos(T.r), s = Math.sin(T.r);
+  const x2 = x1 * c - dy * s, y2 = x1 * s + dy * c + cy;
+  return [BX + (x2 + T.ox) * U, BY + (y2 + T.oy) * U];
+}
+function toLocal(px, py) {                       // rough inverse (ignores rotation)
+  return [(px - BX) / U - T.ox, ((py - BY) / U - T.oy)];
+}
+function hitPet(px, py) {
+  const [x, y] = toLocal(px, py);
+  return y > -175 * T.sy && y < 18 && Math.abs(x) < 105 * T.sx;
+}
+function hitEar(px, py) {
+  const [x, y] = toLocal(px, py);
+  return y < -88 * T.sy && y > -178 * T.sy && Math.abs(x) > 10 && Math.abs(x) < 80 * T.sx;
+}
+
+// ---------- drawing ----------
+function poly(pts, close) {
+  ctx.beginPath();
+  pts.forEach((p, i) => { const q = tf(p[0], p[1]); i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); });
+  if (close) ctx.closePath();
+  ctx.stroke();
+}
+function drawBody() {
+  const a = tf(...A), b = tf(...B), c = tf(...C);
+  const r = 7 * U;
+  ctx.beginPath();
+  ctx.moveTo((c[0] + a[0]) / 2, (c[1] + a[1]) / 2);
+  ctx.arcTo(a[0], a[1], b[0], b[1], r);
+  ctx.arcTo(b[0], b[1], c[0], c[1], r);
+  ctx.arcTo(c[0], c[1], a[0], a[1], r);
+  ctx.closePath();
+  ctx.stroke();
+}
+function drawEar(e, perk, len) {
+  const mx = (e.r1[0] + e.r2[0]) / 2, my = (e.r1[1] + e.r2[1]) / 2;
+  const th = perk * e.dir, c = Math.cos(th), s = Math.sin(th);
+  const vx = e.v[0] * len, vy = e.v[1] * len;
+  const tip = [mx + vx * c - vy * s, my + vx * s + vy * c];
+  poly([e.r1, tip, e.r2]);
+}
+function drawEyes(mode) {
+  const h = P.eyeH.x, w = P.eyeW.x;
+  for (const side of [-1, 1]) {
+    const ex = side * 20 + P.lx.x - side * P.cross.x, ey = -63 + P.ly.x;
+    switch (mode) {
+      case 'happy':
+        poly([[ex - 9, ey + 5], [ex, ey - 6], [ex + 9, ey + 5]]); break;
+      case 'squeeze':
+        poly([[ex + 6 * side, ey - 6], [ex - 6 * side, ey], [ex + 6 * side, ey + 6]]); break;
+      case 'closed':
+        poly([[ex - 7, ey], [ex, ey + 3.5], [ex + 7, ey]]); break;
+      case 'dizzy':
+        poly([[ex - 5, ey - 5], [ex + 5, ey + 5]]); poly([[ex + 5, ey - 5], [ex - 5, ey + 5]]); break;
+      default:
+        if (h > 1.2) poly([[ex, ey - h], [ex, ey + h]]);
+        else { const hw = Math.max(1.5, w * (1 - h / 1.2)); poly([[ex - hw, ey], [ex + hw, ey]]); }
+    }
+  }
+}
+function drawZ(now, alpha) {
+  for (let i = zs.length - 1; i >= 0; i--) {
+    const z = zs[i], age = (now - z.t) / 3200;
+    if (age >= 1) { zs.splice(i, 1); continue; }
+    const s = (6 + age * 10) * U, x = z.x + Math.sin(age * 5) * 6 * U, y = z.y - age * 70 * U;
+    ctx.globalAlpha = alpha * Math.sin(age * Math.PI) * 0.8;
+    ctx.lineWidth = Math.max(1.5, 1.6 * U);
+    ctx.beginPath();
+    ctx.moveTo(x, y); ctx.lineTo(x + s, y); ctx.lineTo(x, y + s); ctx.lineTo(x + s, y + s);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ---------- behaviour ----------
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, k) => a + (b - a) * k;
+const ease = x => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+const seg = (t, a, b) => ease((t - a) / (b - a));          // eased 0..1 progress through [a,b]
+const halfW = () => W / (2 * U);                            // half the screen width, in units
+const w2s = (x, y) => [BX + x * U, BY + y * U];            // world units -> screen px
+const s2w = (x, y) => [(x - BX) / U, (y - BY) / U];
+function track(keys, t) {                                   // eased keyframes [[time, value], ...]
+  if (t <= keys[0][0]) return keys[0][1];
+  for (let i = 1; i < keys.length; i++) {
+    const [t1, v1] = keys[i], [t0, v0] = keys[i - 1];
+    if (t <= t1) return lerp(v0, v1, seg(t, t0, t1));
+  }
+  return keys[keys.length - 1][1];
+}
+// Point the eyes at a world position.
+function look(o, x, y) {
+  const dx = x - T.ox, dy = y - (T.oy - 63 * T.sy);
+  o.gaze = [clamp(dx / 120 * 9, -9, 9), clamp(dy / 120 * 6, -6, 6)];
+}
+
+// ---------- props & particles (things that are not the pet) ----------
+const props = [], parts = [];
+function addProp(p) { props.push(p); return p; }
+
+function makeFly(x, y) {
+  return {
+    x, y, x0: x, y0: y, still: false, dead: false, leaving: null,
+    release() { this.leaving = { t0: performance.now(), x: this.x, y: this.y }; },
+    update(now) {
+      if (!this.leaving) return;
+      const k = (now - this.leaving.t0) / 1200, dir = this.leaving.x >= 0 ? 1 : -1;
+      this.x = this.leaving.x + dir * k * k * 420 + Math.sin(k * 30) * 6;
+      this.y = this.leaving.y - k * 260;
+      if (k > 1) this.dead = true;
+    },
+    draw(now, col) {
+      const [sx, sy] = w2s(this.x, this.y);
+      ctx.fillStyle = col;
+      ctx.beginPath(); ctx.arc(sx, sy, 2 * U, 0, Math.PI * 2); ctx.fill();
+      const flap = this.still ? 0.25 : Math.sin(now / 16) * 0.7;
+      ctx.lineWidth = 1.4 * U;
+      for (const s of [-1, 1]) {
+        const a = -Math.PI / 2 + s * (0.9 + flap);
+        ctx.beginPath(); ctx.moveTo(sx, sy);
+        ctx.lineTo(sx + Math.cos(a) * 7 * U, sy + Math.sin(a) * 7 * U);
+        ctx.stroke();
+      }
+    },
+  };
+}
+
+function makeBall() {
+  const r = 10;
+  return {
+    r, x: -halfW() - r - 5, y: -r, vy: 0, spin: 0, hits: 0,
+    // speeds scale with the open floor left of the pet, so a narrow phone isn't over in a blink
+    field: Math.max(40, halfW() - 92), get base() { return clamp(this.field * 1.6, 70, 240); },
+    walls: true, fading: false, alpha: 1, dead: false,
+    release() { this.walls = false; this.fading = true; },
+    update(now, dt) {
+      this.vy += 900 * dt;
+      this.x += this.vx * dt; this.y += this.vy * dt;
+      if (this.y > -r) {                                 // floor
+        this.y = -r;
+        this.vy = Math.abs(this.vy) > 80 ? -this.vy * 0.45 : 0;
+        this.vx *= 1 - 0.25 * dt;
+        if (Math.abs(this.vx) < 8 && this.vy === 0) this.fading = true;   // stalled
+      }
+      if (this.walls && this.vx < 0 && this.x < -halfW() + r) { this.x = -halfW() + r; this.vx = -this.vx * 0.8; }
+      this.spin += this.vx * dt / r;
+      if (this.fading) this.alpha -= dt * 1.6;
+      if (this.alpha <= 0 || Math.abs(this.x) > halfW() + 60 || this.y < -900) this.dead = true;
+    },
+    draw(now, col) {
+      const [sx, sy] = w2s(this.x, this.y);
+      ctx.globalAlpha = clamp(this.alpha, 0, 1);
+      ctx.lineWidth = 2.6 * U;
+      ctx.beginPath(); ctx.arc(sx, sy, r * U, 0, Math.PI * 2); ctx.stroke();
+      const c = Math.cos(this.spin) * r * 0.55 * U, s = Math.sin(this.spin) * r * 0.55 * U;
+      ctx.beginPath(); ctx.moveTo(sx - c, sy - s); ctx.lineTo(sx + c, sy + s); ctx.stroke();
+      ctx.globalAlpha = 1;
+    },
+  };
+}
+
+// Short "impact" dashes radiating from a point (sneezes, surprises).
+function burst(x, y, n) {
+  const now = performance.now();
+  for (let i = 0; i < n; i++) {
+    const a = -Math.PI + (i + 0.5) / n * Math.PI;           // upper half circle
+    parts.push({ kind: 'dash', x: x + Math.cos(a) * 105, y: y + Math.sin(a) * 105,
+                 vx: Math.cos(a) * 70, vy: Math.sin(a) * 70, a, t0: now, life: 500 });
+  }
+}
+function note(x, y) {
+  parts.push({ kind: 'note', x, y, vx: (Math.random() - 0.5) * 10, vy: -32, t0: performance.now(), life: 1700 });
+}
+function drawParts(now, dt, col) {
+  ctx.fillStyle = col;
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const p = parts[i], k = (now - p.t0) / p.life;
+    if (k >= 1) { parts.splice(i, 1); continue; }
+    p.x += p.vx * dt; p.y += p.vy * dt;
+    const [sx, sy] = w2s(p.x, p.y);
+    ctx.globalAlpha = 1 - k;
+    ctx.lineWidth = 2 * U;
+    if (p.kind === 'dash') {
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx + Math.cos(p.a) * 9 * U, sy + Math.sin(p.a) * 9 * U);
+      ctx.stroke();
+    } else {                                                // ♪ as line art
+      const x = sx + Math.sin(k * 7) * 4 * U;
+      ctx.beginPath(); ctx.ellipse(x, sy, 3.2 * U, 2.4 * U, -0.4, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(x + 3 * U, sy); ctx.lineTo(x + 3 * U, sy - 13 * U);
+      ctx.lineTo(x + 8 * U, sy - 9 * U); ctx.stroke();
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ---------- self-play activities ----------
+// Each activity edits the frame's targets `o` along its own timeline (t, seconds).
+// step() returns false when finished. `at()` fires a cue exactly once.
+function at(a, t, time, key = time) {
+  if (t < time || a.cues.has(key)) return false;
+  a.cues.add(key); return true;
+}
+function blink() { blinkUntil = performance.now() + 120; }
+
+const ACTS = {
+  // 伸懒腰 (or a yawn when sleepy)
+  stretch: { w: 2, step(t, o, a) {
+    const up = seg(t, 0, 1.1) - seg(t, 1.8, 2.2);
+    o.sy = 1 + 0.28 * up; o.len = 1 + 0.15 * up;
+    o.perkL = o.perkR = lerp(o.perkL, 0.45, up);
+    if (t < 2.2) o.mode = a.yawn ? 'closed' : 'squeeze';
+    if (t > 1.1 && t < 1.8) o.rot = Math.sin(t * 45) * 0.025;   // a little shiver at the top
+    if (at(a, t, 1.8)) P.sy.v -= 3;
+    if (t >= 2.2 && !a.yawn) o.mode = 'happy';
+    if (at(a, t, 2.6)) P.earL.v += 6;
+    return t < 3.2;
+  } },
+
+  // 东张西望
+  lookAround: { w: 3, step(t, o, a) {
+    const L = seg(t, 0.2, 0.6) - seg(t, 1.4, 1.8);
+    const R = seg(t, 1.8, 2.2) - seg(t, 3.0, 3.4);
+    const s = R - L;
+    o.gaze = [9 * s, -1];
+    o.rot = 0.09 * s; o.ox = 7 * s;
+    o.perkL += 0.3 * L; o.perkR += 0.3 * R;
+    if (at(a, t, 1.75)) blink();
+    return t < 3.8;
+  } },
+
+  // 原地蹦三下
+  hopHop: { w: 2, step(t, o, a) {
+    o.mode = 'happy'; o.perkL = o.perkR = 0.25;
+    [0, 0.5, 1.0].forEach((h, i) => {
+      if (at(a, t, h, 's' + i)) P.sy.v -= 4;
+      if (at(a, t, h + 0.08, 'j' + i)) P.oy.v -= 260 + i * 60;
+    });
+    return t < 2.2;
+  } },
+
+  // 散步：走到一边，探头看看，再走回来
+  walk: { w: 2, step(t, o, a) {
+    a.dir = a.dir || (Math.random() < 0.5 ? -1 : 1);
+    const K = [[0, 0], [2.2, 45], [3.4, 45], [6.6, -45], [7.6, -45], [9.4, 0]];
+    const x = a.dir * track(K, t), v = (a.dir * track(K, t + 0.05) - x) / 0.05;
+    const moving = Math.min(1, Math.abs(v) / 15), ph = t * 10;
+    o.ox = x;
+    o.rot = Math.sin(ph) * 0.08 * moving;
+    o.oy = -Math.abs(Math.sin(ph)) * 5 * moving;
+    if (moving > 0.2) o.gaze = [Math.sign(v) * 7, 1];
+    else {                                                  // peek at the screen edge
+      o.gaze = [Math.sign(x) * 9, -2];
+      o.rot = Math.sign(x) * 0.12;
+      if (x > 0) o.perkR += 0.3; else o.perkL += 0.3;
+    }
+    return t < 9.4;
+  } },
+
+  // 打喷嚏
+  sneeze: { w: 1.2, step(t, o, a) {
+    if (t < 1.3) {
+      const b = seg(t, 0, 1.3);
+      o.sy = 1 + 0.12 * b; o.rot = -0.07 * b;
+      o.perkL = o.perkR = -0.2 * b;
+      o.eyeH = 8 - 4 * b; o.gaze = [0, -4 * b];
+      if (t > 0.5 && Math.sin(t * 30) > 0) o.mode = 'squeeze';
+    }
+    if (at(a, t, 1.3)) {
+      P.sy.v -= 13; P.rot.v += 3; P.oy.v -= 140; P.earL.v += 10; P.earR.v += 10;
+      burst(0, -95, 7);
+    }
+    if (t >= 1.3 && t < 1.7) o.mode = 'squeeze';
+    if (t >= 1.7 && t < 2.6) { o.eyeH = 6; o.rot = Math.sin((t - 1.7) * 22) * 0.1 * (1 - seg(t, 1.7, 2.6)); }
+    return t < 3;
+  } },
+
+  // 追苍蝇：盯着看、跳起来抓、苍蝇停在头顶、斗鸡眼、喷嚏吓跑
+  fly: { w: 1.5,
+    start(a) { a.fly = addProp(makeFly(-halfW() - 20, -240)); },
+    step(t, o, a) {
+      const f = a.fly;
+      [3.0, 4.6].forEach((h, i) => {
+        if (at(a, t, h - 0.12, 's' + i)) P.sy.v -= 4;
+        if (at(a, t, h, 'h' + i)) { P.oy.v -= 330; P.earL.v += 6; P.earR.v += 6; a.hopT = t; }
+      });
+      const dodge = a.hopT != null ? 50 * Math.exp(-(t - a.hopT) * 2.2) * Math.min(1, (t - a.hopT) * 8) : 0;
+      const wx = 60 * Math.sin(t * 1.6) + 25 * Math.sin(t * 4.1);
+      const wy = -175 + 28 * Math.sin(t * 2.2) + 10 * Math.sin(t * 5.3) - dodge;
+      const head = { x: T.ox, y: T.oy - 160 * T.sy + 3 };   // sitting on the rounded tip
+      let x, y;
+      f.still = false;
+      if (t < 1.4) { const k = seg(t, 0, 1.4); x = lerp(f.x0, wx, k); y = lerp(f.y0, wy, k); }
+      else if (t < 6) { x = wx; y = wy; }
+      else if (t < 6.9) {
+        a.land = a.land || [f.x, f.y];
+        const k = seg(t, 6, 6.9); x = lerp(a.land[0], head.x, k); y = lerp(a.land[1], head.y, k);
+      } else if (t < 8.2) { x = head.x; y = head.y; f.still = true; }
+      else { const k = seg(t, 8.2, 9.8); x = head.x + k * (halfW() + 40) + Math.sin(t * 12) * 8; y = head.y - 170 * k; }
+      f.x = x; f.y = y;
+
+      if (t < 6.9 || t >= 8.2) look(o, x, y);
+      else {                                                // cross-eyed at the fly on its nose
+        o.cross = 13 * seg(t, 6.9, 7.3); o.gaze = [0, -7];
+        o.perkL = o.perkR = 0.35;
+        if (t > 7.6 && Math.sin(t * 40) > 0) o.mode = 'squeeze';
+      }
+      if (at(a, t, 8.2)) { P.sy.v -= 12; P.oy.v -= 120; P.earL.v += 9; P.earR.v += 9; burst(0, -110, 6); }
+      if (t > 8.2 && t < 8.6) o.mode = 'squeeze';
+      // ears flick when the fly buzzes close
+      for (const [side, spring] of [[-1, P.earL], [1, P.earR]]) {
+        if (Math.hypot(x - side * 55, y + 150) < 28 && t - (a['flick' + side] || 0) > 0.6) {
+          spring.v += 8; a['flick' + side] = t;
+        }
+      }
+      return t < 9.8;
+    },
+    cleanup(a, natural) { if (natural) a.fly.dead = true; else a.fly.release(); } },
+
+  // 玩球：拍回去、撞墙弹回、拍三次后一巴掌拍飞
+  ball: { w: 1.5,
+    start(a) { a.ball = addProp(makeBall()); a.ball.vx = a.ball.base * 1.3; },
+    step(t, o, a) {
+      const b = a.ball;
+      if (b.dead) return false;
+      look(o, b.x, b.y);
+      o.perkL += 0.15; o.perkR += 0.15;
+      const edge = T.ox - 92 * (1 + b.y / 160);            // pet's left side at the ball's height
+      const gap = edge - (b.x + b.r);
+      if (b.walls && b.vx > 0 && gap < 45 && gap > 0) o.rot = -0.12;   // gets ready
+      if (b.walls && b.vx > 0 && gap <= 0) {
+        b.hits++; a.batT = t;
+        P.rot.v -= 6; P.sy.v -= 3;
+        if (b.hits < 3) { b.vx = -b.base * (1 + 0.25 * b.hits); b.vy = -(140 + 90 * b.hits); }
+        else { b.vx = -Math.max(260, b.base * 1.6); b.vy = -600; b.walls = false; }
+      }
+      if (a.batT != null && t - a.batT < 0.6) o.mode = 'happy';
+      if (b.fading && b.walls) b.walls = false;
+      return t < 16;
+    },
+    cleanup(a) { a.ball.release(); } },
+
+  // 跳舞
+  dance: { w: 1.5, step(t, o, a) {
+    const ph = t * Math.PI * 2 * 1.5, s = Math.sin(ph);
+    o.rot = s * 0.13; o.ox = s * 6; o.oy = -Math.abs(Math.cos(ph)) * 7;
+    o.perkL = 0.35 * s; o.perkR = -0.35 * s;
+    o.mode = 'happy';
+    [0.3, 1.3, 2.3, 3.3].forEach((k, i) => { if (at(a, t, k)) note(i % 2 ? 70 : -70, -150); });
+    return t < 4.2;
+  } },
+
+  // 理耳朵
+  groom: { w: 1.5, step(t, o, a) {
+    a.side = a.side || (Math.random() < 0.5 ? -1 : 1);
+    const k = seg(t, 0, 0.4) - seg(t, 3.2, 3.6);
+    const lick = -0.55 + 0.55 * Math.abs(Math.sin(t * 7));
+    if (a.side < 0) o.perkL = lerp(o.perkL, lick, k); else o.perkR = lerp(o.perkR, lick, k);
+    o.rot = 0.12 * a.side * k;
+    o.gaze = [5 * a.side * k, -3 * k];
+    if (k > 0.5) o.mode = 'happy';
+    return t < 3.8;
+  } },
+
+  // 发呆：想小鱼
+  daydream: { w: 1.5,
+    step(t, o, a) {
+      const k = seg(t, 0.2, 0.8) - seg(t, 4.4, 5);
+      o.gaze = [5 * k, -6 * k];
+      o.perkL = o.perkR = 0.1 * k + Math.sin(t * 1.5) * 0.08;
+      o.rot = Math.sin(t * 1.2) * 0.03;
+      if (at(a, t, 4.6)) blink();
+      return t < 5.4;
+    },
+    draw(t, a, col) {
+      const fade = 1 - seg(t, 4.2, 4.8);
+      const bub = (x, y, r, from) => {
+        const k = seg(t, from, from + 0.25) * fade;
+        if (k <= 0) return;
+        const [sx, sy] = w2s(x, y);
+        ctx.globalAlpha = k; ctx.lineWidth = 2 * U;
+        ctx.beginPath(); ctx.arc(sx, sy, r * U * (0.6 + 0.4 * k), 0, Math.PI * 2); ctx.stroke();
+      };
+      bub(48, -176, 3, 0.7);
+      bub(64, -196, 5, 1.0);
+      bub(98, -238, 27, 1.3);
+      const fk = seg(t, 1.6, 1.9) * fade;                    // little fish inside
+      if (fk > 0) {
+        const sw = Math.sin(t * 6) * 1.5;
+        const [cx, cy] = w2s(94, -238 + sw * 0.3);
+        ctx.globalAlpha = fk; ctx.lineWidth = 2 * U;
+        ctx.beginPath(); ctx.ellipse(cx, cy, 11 * U, 6 * U, 0, 0, Math.PI * 2); ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(cx + 11 * U, cy); ctx.lineTo(cx + 18 * U, cy - (6 + sw) * U);
+        ctx.lineTo(cx + 18 * U, cy + (6 - sw) * U); ctx.closePath(); ctx.stroke();
+        ctx.fillStyle = col;
+        ctx.beginPath(); ctx.arc(cx - 5 * U, cy - 1 * U, 1.3 * U, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    } },
+
+  // 躲猫猫：钻到地下，露出耳朵和眼睛偷看，再蹦出来
+  peekaboo: { w: 1.2,
+    step(t, o, a) {
+      o.clip = true;
+      o.oy = t < 1.8 ? 185 * seg(t, 0, 0.8) : t < 4 ? lerp(185, 44, seg(t, 1.8, 2.8)) : 0;
+      if (t >= 2.8 && t < 4) { o.gaze = [t < 3.4 ? -9 : 9, 2]; o.perkL = o.perkR = 0.3; }
+      if (at(a, t, 3.4)) blink();
+      if (at(a, t, 4)) { P.oy.v -= 450; P.earL.v += 9; P.earR.v += 9; }
+      if (t >= 4 && t < 4.6) { o.eyeH = 12; o.perkL = o.perkR = 0.35; }
+      if (t >= 4.6) o.mode = 'happy';
+      return t < 5.6;
+    },
+    draw(t, a, col) {
+      const k = seg(t, 0, 0.3) - seg(t, 4.2, 4.9);
+      if (k <= 0) return;
+      const [x1, y] = w2s(-125, 0), [x2] = w2s(125, 0);
+      ctx.globalAlpha = k * 0.55; ctx.lineWidth = 2 * U;
+      ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(x2, y); ctx.stroke();
+      ctx.globalAlpha = 1;
+    } },
+};
+
+let act = null, nextAct = now0 + 8000, actSpeed = 1;
+const actTime = now => (now - act.t0) / 1000 * actSpeed;
+const recentActs = [];
+function pickAct() {
+  const names = Object.keys(ACTS).filter(n => !recentActs.includes(n));
+  let r = Math.random() * names.reduce((s, n) => s + ACTS[n].w, 0);
+  for (const n of names) { r -= ACTS[n].w; if (r <= 0) return n; }
+  return names[0];
+}
+function startAct(name, opts = {}) {
+  if (act) stopAct();
+  const def = ACTS[name];
+  if (!def) return;
+  act = { name, def, t0: performance.now(), cues: new Set(), ...opts };
+  if (def.start) def.start(act);
+  recentActs.push(name);
+  if (recentActs.length > 3) recentActs.shift();
+}
+function endAct(now) {
+  if (act.def.cleanup) act.def.cleanup(act, true);
+  act = null;
+  const bored = baseExpr(now) === 'bored';
+  nextAct = now + (bored ? 4000 + Math.random() * 6000 : 9000 + Math.random() * 12000);
+}
+function stopAct() {                                        // interrupted by the user
+  if (!act) return;
+  if (act.def.cleanup) act.def.cleanup(act, false);
+  act = null;
+  nextAct = performance.now() + 8000;
+}
+function maybeStartAct(now, e) {
+  if (now < nextAct || press || now < dizzyUntil) return;
+  if (now - lastInteract < 5000) { nextAct = now + 2000; return; }
+  if (e === 'sleepy') {                                     // only yawns when sleepy
+    if (Math.random() < 0.5) startAct('stretch', { yawn: true });
+    nextAct = now + 15000;
+    return;
+  }
+  if (e === 'normal' || e === 'bored') startAct(pickAct());
+}
+
+// ---------- per-frame update ----------
+function update(now, dt) {
+  const e = curExpr(now);
+  const o = { sy: 1, rot: 0, ox: 0, oy: 0, perkL: 0, perkR: 0, len: 1, eyeH: 8, eyeW: 7,
+              mode: 'line', gaze: null, cross: 0, clip: false, amp: 0.012, spd: 2.2, glow: 1 };
+  switch (e) {
+    case 'happy':     o.mode = 'happy'; o.perkL = o.perkR = 0.15; break;
+    case 'surprised': o.eyeH = 12; o.perkL = o.perkR = 0.34; o.len = 1.15; break;
+    case 'curious':   o.rot = -0.17; o.perkL = 0.38; o.perkR = -0.5; break;
+    case 'bored':     o.eyeH = 6; o.perkL = o.perkR = -0.15; break;
+    case 'sleepy':    o.eyeH = 2.4; o.eyeW = 4; o.perkL = o.perkR = -0.4; o.amp = 0.02; o.spd = 1.4; o.glow = 0.75; break;
+    case 'sleep':     o.mode = 'closed'; o.perkL = o.perkR = -0.58; o.amp = 0.035; o.spd = 1.0; o.glow = 0.38; break;
+  }
+  if (now < dizzyUntil) o.mode = 'dizzy';
+
+  // self-play
+  if (act) {
+    if (press || e === 'sleep') stopAct();
+    else if (act.def.step(actTime(now), o, act) === false) endAct(now);
+  } else maybeStartAct(now, e);
+
+  // blinking
+  if (now > nextBlink && o.mode === 'line' && e !== 'sleep') {
+    blinkUntil = now + 110;
+    nextBlink = now + 2200 + Math.random() * 4200;
+    if (Math.random() < 0.18) nextBlink = now + 260;   // double blink
+  }
+  if (now < blinkUntil && o.mode === 'line') o.eyeH = 0;
+
+  // ear twitch
+  if (now > nextTwitch && e !== 'sleep') {
+    (Math.random() < 0.5 ? P.earL : P.earR).v += 5 + Math.random() * 4;
+    nextTwitch = now + 3500 + Math.random() * 6000;
+  }
+
+  // petting: ears wiggle
+  if (now < pettingUntil) {
+    o.perkL += Math.sin(now / 55) * 0.18;
+    o.perkR += Math.sin(now / 55 + 1.3) * 0.18;
+  }
+
+  // curious head tilt now and then
+  if (now > nextCurious) {
+    if ((e === 'normal' || e === 'bored') && !press && !act && Math.random() < 0.5) setExpr('curious', 1800);
+    nextCurious = now + 14000 + Math.random() * 16000;
+  }
+
+  // gaze: activity > finger/mouse > wandering
+  if (!o.gaze && e !== 'sleep') {
+    if (now - pointer.t < 2500) look(o, ...s2w(pointer.x, pointer.y));
+    else {
+      if (now > nextWander) {
+        const big = e === 'bored' ? 1.4 : 1;
+        if (Math.random() < 0.35) { wanderX = 0; wanderY = 0; }
+        else { wanderX = (Math.random() * 2 - 1) * 7 * big; wanderY = (Math.random() * 2 - 1) * 4; }
+        nextWander = now + (e === 'bored' ? 900 : 1500) + Math.random() * 2500;
+      }
+      o.gaze = [wanderX, wanderY];
+    }
+  }
+  if (!o.gaze) o.gaze = [0, 0];
+
+  // gestures override body targets
+  if (press && press.mode === 'squeeze') { o.sy = 0.7; o.mode = 'squeeze'; o.perkL = o.perkR = -0.4; }
+  if (press && press.mode === 'drag') {
+    const dx = (press.x - press.x0) / U, dy = (press.y - press.y0) / U;
+    o.ox = clamp(dx * 0.3, -40, 40);
+    o.oy = clamp(dy * 0.15, -25, 20);
+    o.rot = clamp(dx * 0.004, -0.4, 0.4);
+    o.sy = clamp(1 - dy * 0.004, 0.72, 1.38);
+    o.eyeH = Math.max(o.eyeH, 10); o.perkL += 0.2; o.perkR += 0.2;
+  }
+
+  // sleeping z's
+  if (e === 'sleep' && now > nextZ) {
+    const [hx, hy] = tf(30, -165);
+    zs.push({ x: hx, y: hy, t: now });
+    nextZ = now + 2400;
+  }
+
+  // apply targets
+  P.sy.t = o.sy * (1 + o.amp * Math.sin(now / 1000 * o.spd * Math.PI));
+  P.rot.t = o.rot; P.ox.t = o.ox; P.oy.t = o.oy;
+  P.earL.t = o.perkL; P.earR.t = o.perkR; P.lenL.t = P.lenR.t = o.len;
+  P.eyeH.t = o.eyeH; P.eyeW.t = o.eyeW;
+  P.lx.t = o.gaze[0]; P.ly.t = o.gaze[1];
+  P.cross.t = o.cross;
+  P.glow.t = o.glow;
+
+  // integrate
+  const n = Math.ceil(dt / 0.008);
+  for (let i = 0; i < n; i++) springs.forEach(s => s.step(dt / n));
+
+  // keep spin bounded once it settles
+  if (Math.abs(P.spin.t - P.spin.x) < 0.01 && Math.abs(P.spin.v) < 0.05 && P.spin.t !== 0) {
+    const r = P.spin.t % (Math.PI * 2); P.spin.t = P.spin.x = r;
+  }
+
+  const sY = Math.max(0.4, P.sy.x);
+  T = {
+    sy: sY,
+    sx: clamp(1 + (1 - sY) * 0.6, 0.6, 1.5),   // keep a bit of volume
+    r: P.rot.x + P.spin.x,
+    ox: P.ox.x, oy: P.oy.x,
+  };
+  for (let i = props.length - 1; i >= 0; i--) {
+    props[i].update(now, dt);
+    if (props[i].dead) props.splice(i, 1);
+  }
+  return o;
+}
+
+function render(now, dt, o) {
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.fillStyle = '#111';
+  ctx.fillRect(0, 0, W, H);
+  const g = clamp(P.glow.x, 0.15, 1);
+  // Dim by mixing toward the background, not with alpha: overlapping strokes
+  // (ear roots on the body outline) would otherwise stack into brighter dots.
+  const mix = (a, b) => Math.round(a + (b - a) * g);
+  const col = `rgb(${mix(17, 242)},${mix(17, 237)},${mix(17, 228)})`;
+  ctx.strokeStyle = col;
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.lineWidth = 3.4 * U;
+  if (o.clip) {                                   // peekaboo: hide whatever is below the floor
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0, 0, W, BY + 1.7 * U); ctx.clip();
+  }
+  drawEar(EAR.L, P.earL.x, P.lenL.x);
+  drawEar(EAR.R, P.earR.x, P.lenR.x);
+  drawBody();
+  drawEyes(o.mode);
+  if (o.clip) ctx.restore();
+  if (act && act.def.draw) act.def.draw(actTime(now), act, col);
+  props.forEach(p => p.draw(now, col));
+  drawParts(now, dt, col);
+  drawZ(now, g);
+}
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  if (mic) micTick(now);
+  const o = update(now, dt);
+  render(now, dt, o);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// ---------- touch & mouse ----------
+const LONG_MS = 350, MOVE_PX = 10;
+cv.addEventListener('pointerdown', ev => {
+  const now = performance.now();
+  pointer = { x: ev.clientX, y: ev.clientY, t: now };
+  closePanel();
+  armSensors();
+  const wasAsleep = sleeping;
+  poke(now);
+  if (wasAsleep) return;
+  if (!hitPet(ev.clientX, ev.clientY)) {
+    P.earL.v += 4; P.earR.v += 4;                     // noticed something
+    return;
+  }
+  cv.setPointerCapture(ev.pointerId);
+  press = { id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY,
+            t0: now, ear: hitEar(ev.clientX, ev.clientY), mode: 'pending', travel: 0 };
+  const p = press;
+  p.timer = setTimeout(() => { if (press === p && p.mode === 'pending') { p.mode = 'squeeze'; P.sy.v -= 3; } }, LONG_MS);
+});
+
+cv.addEventListener('pointermove', ev => {
+  const now = performance.now();
+  if (ev.pointerType === 'mouse' || press) pointer = { x: ev.clientX, y: ev.clientY, t: now };
+  if (!press || ev.pointerId !== press.id) return;
+  press.travel += Math.hypot(ev.clientX - press.x, ev.clientY - press.y);
+  press.x = ev.clientX; press.y = ev.clientY;
+  lastInteract = now;
+  if (press.mode === 'pending' && Math.hypot(press.x - press.x0, press.y - press.y0) > MOVE_PX) {
+    clearTimeout(press.timer);
+    press.mode = press.ear ? 'pet' : 'drag';
+  }
+  if (press.mode === 'pet') {
+    pettingUntil = now + 300;
+    if (press.travel > 60) setExpr('happy', 1400);
+  }
+});
+
+function endPress(ev) {
+  if (!press || ev.pointerId !== press.id) return;
+  const now = performance.now(), p = press;
+  clearTimeout(p.timer);
+  press = null;
+  if (p.mode === 'squeeze') {                         // pop back up
+    P.sy.v += 9; P.oy.v -= 320; setExpr('happy', 900);
+  } else if (p.mode === 'drag') {                     // springs wobble home on their own
+    P.rot.v += (Math.random() - 0.5) * 2;
+  } else if (p.mode === 'pet') {
+    setExpr('happy', 1600);
+  } else if (ev.type === 'pointerup') {               // tap
+    if (now - lastTap.t < 320) {
+      P.spin.t += Math.PI * 2 * (Math.random() < 0.5 ? -1 : 1);
+      P.oy.v -= 380; setExpr('happy', 1200);
+      lastTap = { t: -1e9 };
+    } else {
+      blinkUntil = now + 120;
+      P.sy.v -= 5; P.oy.v -= 150;
+      lastTap = { t: now };
+    }
+  }
+}
+cv.addEventListener('pointerup', endPress);
+cv.addEventListener('pointercancel', endPress);
+document.addEventListener('gesturestart', e => e.preventDefault());
+
+// ---------- microphone ----------
+let mic = null, micBuf = null, micAvg = 0.01, lastOnset = 0;
+async function enableMic() {
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+  });
+  const ac = new (window.AudioContext || window.webkitAudioContext)();
+  await ac.resume();
+  const an = ac.createAnalyser();
+  an.fftSize = 1024;
+  ac.createMediaStreamSource(stream).connect(an);
+  micBuf = new Float32Array(an.fftSize);
+  mic = { stream, ac, an };
+}
+function disableMic() {
+  if (!mic) return;
+  mic.stream.getTracks().forEach(t => t.stop());
+  mic.ac.close();
+  mic = null;
+}
+function micTick(now) {
+  mic.an.getFloatTimeDomainData(micBuf);
+  let sum = 0;
+  for (let i = 0; i < micBuf.length; i++) sum += micBuf[i] * micBuf[i];
+  const rms = Math.sqrt(sum / micBuf.length);
+  const onset = rms > 0.02 && rms > micAvg * 1.6 && now - lastOnset > 150;
+  micAvg = micAvg * 0.96 + rms * 0.04;
+  if (!onset) return;
+  lastOnset = now;
+  if (rms > 0.3) {                                   // loud bang
+    poke(now);
+    setExpr('surprised', 800); P.oy.v -= 420;
+    P.earL.v += 8; P.earR.v += 8;
+  } else if (!sleeping) {                            // beat
+    lastInteract = now;
+    P.sy.v -= 2.5 + rms * 12;
+    P.earL.v += 2.5; P.earR.v += 2.5;
+  }
+}
+
+// ---------- device motion ----------
+let motionOn = false, lastShake = 0, shakeCount = 0;
+async function enableMotion() {
+  if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+    const r = await DeviceMotionEvent.requestPermission();
+    if (r !== 'granted') throw new Error('denied');
+  }
+  addEventListener('devicemotion', onMotion);
+  motionOn = true;
+}
+function disableMotion() { removeEventListener('devicemotion', onMotion); motionOn = false; }
+function onMotion(e) {
+  const a = e.acceleration;
+  if (!a || a.x == null) return;
+  const m = Math.hypot(a.x, a.y, a.z);
+  const now = performance.now();
+  if (m > 13) {                                      // shaking
+    if (now - lastShake < 600) shakeCount++; else shakeCount = 1;
+    lastShake = now;
+    poke(now);
+    P.rot.v += (Math.random() - 0.5) * 6;
+    if (shakeCount > 4) dizzyUntil = now + 2200;
+  } else if (m > 3.5 && now - lastShake > 400) {      // knock on the desk
+    lastShake = now;
+    poke(now);
+    setExpr('surprised', 600); P.sy.v -= 4; P.oy.v -= 200;
+  }
+}
+
+// ---------- wake lock ----------
+let wakeLock = null, wantWake = false;
+async function enableWake() {
+  wakeLock = await navigator.wakeLock.request('screen');
+  wakeLock.addEventListener('release', () => { wakeLock = null; });
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && wantWake && !wakeLock) enableWake().catch(() => {});
+});
+
+// ---------- settings panel ----------
+const $ = id => document.getElementById(id);
+const panel = $('panel');
+const store = {
+  get(k) { try { return localStorage.getItem('tri.' + k) === '1'; } catch { return false; } },
+  set(k, v) { try { localStorage.setItem('tri.' + k, v ? '1' : '0'); } catch {} },
+};
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.style.opacity = 1;
+  clearTimeout(toast.h); toast.h = setTimeout(() => { t.style.opacity = 0; }, 2600);
+}
+function closePanel() { panel.classList.remove('open'); }
+$('menuBtn').addEventListener('click', e => { e.stopPropagation(); panel.classList.toggle('open'); });
+
+const secure = window.isSecureContext;
+if (!secure) {
+  ['optMic', 'optMotion', 'optWake'].forEach(id => { $(id).disabled = true; });
+  $('note').textContent = '声音、动作和常亮需要用 HTTPS 打开（运行 serve.py）。';
+}
+
+function bindToggle(id, key, on, off) {
+  const el = $(id);
+  el.checked = store.get(key) && !el.disabled;
+  el.addEventListener('change', async () => {
+    if (el.checked) {
+      try { await on(); store.set(key, true); }
+      catch (err) { el.checked = false; store.set(key, false); toast('没能开启：' + (err && err.name === 'NotAllowedError' ? '权限被拒绝' : (err && err.message) || '不支持')); }
+    } else { off(); store.set(key, false); }
+  });
+}
+bindToggle('optMic', 'mic', enableMic, disableMic);
+bindToggle('optMotion', 'motion', enableMotion, disableMotion);
+bindToggle('optWake', 'wake', async () => { wantWake = true; await enableWake(); },
+                              () => { wantWake = false; if (wakeLock) wakeLock.release(); });
+$('optNight').checked = nightSim = store.get('night');
+$('optNight').addEventListener('change', e => { nightSim = e.target.checked; store.set('night', nightSim); });
+$('btnPlay').addEventListener('click', () => {
+  closePanel();
+  if (sleeping) poke(performance.now());
+  startAct(pickAct());
+});
+// For testing a single activity: index.html#act=fly
+// Also: #act=fly&at=6.5 starts 6.5 s in, &slow=0.25 plays at quarter speed.
+const hashAct = (location.hash.match(/^#act=(\w+)/) || [])[1];
+if (hashAct) setTimeout(() => {
+  const at = parseFloat((location.hash.match(/[&]at=([\d.]+)/) || [])[1]) || 0;
+  actSpeed = parseFloat((location.hash.match(/[&]slow=([\d.]+)/) || [])[1]) || 1;
+  startAct(hashAct);
+  act.t0 -= at * 1000 / actSpeed;
+}, 600);
+$('btnSleep').addEventListener('click', () => {
+  lastInteract = performance.now() - 10 * 60 * 1000; exprUntil = 0; closePanel();
+});
+
+// Sensors remembered from last time need a user gesture to restart on iOS.
+let armed = false;
+function armSensors() {
+  if (armed) return;
+  armed = true;
+  if ($('optMic').checked && !mic) enableMic().catch(() => { $('optMic').checked = false; });
+  if ($('optMotion').checked && !motionOn) enableMotion().catch(() => { $('optMotion').checked = false; });
+  if ($('optWake').checked) { wantWake = true; enableWake().catch(() => {}); }
+}
+
+// offline support (service workers need HTTPS or localhost)
+if (window.TRI_NATIVE) {
+  // Inside the iOS app: the app keeps the screen on and bundles this page.
+  $('optWake').closest('.row').style.display = 'none';
+} else if ('serviceWorker' in navigator && window.isSecureContext) {
+  navigator.serviceWorker.register('sw.js').catch(err => console.warn('SW 注册失败', err));
+}
+
+// first-run hint
+const hint = $('hint');
+setTimeout(() => { hint.style.opacity = 0.35; }, 600);
+setTimeout(() => { hint.style.opacity = 0; }, 7000);
+})();
+</script>
+</body>
+</html>
