@@ -52,6 +52,33 @@
   .sw:disabled { opacity: .3; }
   .btn { background: none; border: 1px solid #3a3a3a; color: #F2EDE4; border-radius: 8px; padding: 5px 10px; font-size: 13px; }
   #note { padding: 4px 16px 8px; font-size: 12px; opacity: .45; max-width: 220px; }
+  /* feeding */
+  #foodBtn {
+    position: fixed; left: max(12px, env(safe-area-inset-left)); bottom: max(12px, env(safe-area-inset-bottom));
+    width: 44px; height: 44px; border: 0; background: none; padding: 0; color: #F2EDE4; opacity: .35;
+  }
+  #foodBtn svg { width: 30px; height: 30px; }
+  #foodBtn.hungry { animation: beg 1.6s ease-in-out infinite; }
+  @keyframes beg { 0%, 100% { opacity: .35; transform: none; } 50% { opacity: .9; transform: rotate(-12deg) scale(1.08); } }
+  #tray {
+    position: fixed; left: max(12px, env(safe-area-inset-left));
+    bottom: calc(max(12px, env(safe-area-inset-bottom)) + 50px);
+    background: #1a1a1a; border: 1px solid #2b2b2b; border-radius: 16px; padding: 8px 6px 6px;
+    display: none; touch-action: none;
+  }
+  #tray.open { display: block; }
+  #tray .foods { display: flex; gap: 2px; }
+  #tray .food {
+    width: 62px; text-align: center; padding: 6px 0 4px; border-radius: 12px; color: #F2EDE4; cursor: grab;
+    -webkit-user-select: none; user-select: none; touch-action: none;
+  }
+  #tray .food:active { background: #262626; }
+  #tray .food svg { width: 34px; height: 26px; display: block; margin: 0 auto 2px; pointer-events: none; }
+  #tray .food small { font-size: 12px; opacity: .7; pointer-events: none; }
+  #tray .meter { display: flex; align-items: center; gap: 8px; padding: 6px 10px 2px; font-size: 12px; opacity: .55; }
+  #tray .meter i { flex: 1; height: 4px; border-radius: 2px; background: #333; overflow: hidden; }
+  #tray .meter b { display: block; height: 100%; background: #F2EDE4; border-radius: 2px; transition: width .4s; }
+  #tray .tip { font-size: 11px; opacity: .4; text-align: center; padding: 2px 0 2px; }
   #toast {
     position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 20px); transform: translateX(-50%);
     background: #1a1a1a; border: 1px solid #2b2b2b; border-radius: 10px; padding: 8px 14px;
@@ -63,13 +90,23 @@
 <canvas id="c"></canvas>
 <div id="hint">摸摸耳朵 · 拉拉尾巴 · 长按 · 拖一拖 · 双击</div>
 <button id="menuBtn" aria-label="设置">···</button>
+<button id="foodBtn" aria-label="投喂"><svg viewBox="0 0 34 26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13 Q 13 4 22 13 Q 13 22 5 13 Z"/><path d="M22 13 L 29 7 L 29 19 Z"/><circle cx="10" cy="12" r="1.2" fill="currentColor" stroke="none"/></svg></button>
+<div id="tray">
+  <div class="foods">
+    <div class="food" data-kind="fish"><svg viewBox="0 0 34 26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13 Q 13 4 22 13 Q 13 22 5 13 Z"/><path d="M22 13 L 29 7 L 29 19 Z"/><circle cx="10" cy="12" r="1.2" fill="currentColor" stroke="none"/></svg><small>小鱼</small></div>
+    <div class="food" data-kind="milk"><svg viewBox="0 0 34 26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 11 H 29"/><path d="M6 11 Q 7 22 17 22 Q 27 22 28 11"/><path d="M10 15 Q 17 17 24 15"/></svg><small>牛奶</small></div>
+    <div class="food" data-kind="catnip"><svg viewBox="0 0 34 26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16 Q 15 4 28 10 Q 19 22 6 16 Z"/><path d="M8 15.5 Q 17 12 26 10.5"/><path d="M6 16 L 3 21"/></svg><small>猫薄荷</small></div>
+  </div>
+  <div class="meter"><span>饱腹</span><i><b id="fullBar"></b></i></div>
+  <div class="tip">拖出去喂它 · 可以扔 · 点一下直接掉下来</div>
+</div>
 <div id="panel">
   <label class="row"><span>声音感知<small>跟着音乐弹，被吓一跳</small></span><input type="checkbox" class="sw" id="optMic"></label>
   <label class="row"><span>动作感知<small>拍桌子、摇手机</small></span><input type="checkbox" class="sw" id="optMotion"></label>
   <label class="row"><span>屏幕常亮</span><input type="checkbox" class="sw" id="optWake"></label>
   <label class="row"><span>模拟夜晚<small>更容易犯困</small></span><input type="checkbox" class="sw" id="optNight"></label>
   <div class="row"><span>自己玩<small>平时没人理它就会自己玩</small></span><button class="btn" id="btnPlay">现在玩</button></div>
-  <div class="row"><span>测试</span><button class="btn" id="btnSleep">哄它睡觉</button></div>
+  <div class="row"><span>测试</span><span><button class="btn" id="btnHungry">饿一下</button> <button class="btn" id="btnSleep">哄它睡觉</button></span></div>
   <div id="note"></div>
 </div>
 <div id="toast"></div>
@@ -267,151 +304,194 @@ function drawEar(side, perk, len, col) {
   ctx.fill();
 }
 // ---------- tail ----------
-// A chain of short segments whose root hides inside the body. It slips out
-// under the bottom edge at a slant, and its bend changes smoothly all the way
-// along (no kinks, no straight run): a turn that fades out after leaving the
-// body, a gentle sag under it, then a curl that builds toward the tip. It
-// passes well below the body's bottom-right corner so the lines never touch.
+// The tail is a little rope: points with mass (Verlet integration) joined by
+// distance constraints, each pulled toward where the pose wants it by a "shape
+// spring". So it keeps its curl and wag, lags and swings when the body moves,
+// can be held by any point and dragged around, and when let go keeps the
+// finger's momentum before springing back. It's simulated in world units
+// (screen px / U, origin at the body's base centre).
+//
+// Pose: the root hides inside the body; the tail slips out under the bottom
+// edge at a slant and its bend changes smoothly all the way along: a turn that
+// fades out after leaving the body, a gentle sag, then a curl that builds
+// toward the tip, passing well below the body's bottom-right corner.
 const TAIL = { root: [-16, -3], n: 24, seg: 170 / 24, drop: 1.0,
                early: 0.45, tau: 0.13,    // turn after leaving the body, fading with k
                mid: 0.08, pw: 2.4 };      // gentle sag, then curl growing as k^pw
 const SEG_K = TAIL.seg / 10;  // per-segment terms were tuned for 10-unit segments
+const TAIL_PIN = 1;           // points 0..TAIL_PIN stay glued to the pose (hidden under the body)
+const TAIL_GRAB_MIN = 4;      // the first points sit under the body: grab from here on
 const TAIL_EXIT = 6;          // tail point where it has come out from under the body
+const ROPE = { k: 1400,         // shape spring: how firmly each point holds the pose
+               tipSoft: 0.3,    // the tip is only a little looser than the base
+               heldSoft: 0.55,  // while held, the rest of the tail still keeps most of its shape
+               damp: 8, iters: 8,
+               stretch: 1.2,    // a hard pull only lengthens it a little
+               rootK: 5000, rootFall: 2.5,  // extra hold near the root, fading over a few points
+               bend: 0.3,                   // bending stiffness (two-way, gentle): keeps the curve smooth, no zigzags
+               step: 1 / 240,               // fixed physics step (s)
+               ease: 250,     // ms for springs and length to come back after letting go
+               maxV: 5 };     // speed limit per 8 ms substep (units), so nothing ever cracks like a whip
 let tailPhase = 0, tailAmp = 0.06, tailSpd = 1.6;
-// Per-segment bend on top of the pose, each with its own little spring, so the
-// tail lags behind the body (hops, spins, walking) and can twitch on its own.
-const tailOff = new Float32Array(TAIL.n + 1), tailVel = new Float32Array(TAIL.n + 1);
-const tailAng = new Float32Array(TAIL.n + 1);      // last drawn segment angles
-let lastBodyV = [0, 0, 0];
+let tailP = null, tailQ = null;          // current and previous positions (world units)
+let tailAcc = 0;                         // time not yet simulated (fixed steps)
+let tailPose = [];                       // where the pose wants each point (world units)
 let nextTailMove = now0 + 3000, tailBoostUntil = 0, tailCurlUntil = 0, thumps = 0, nextThump = 0;
-let tailGrab = null;          // finger position (local units) while the tail is held
-let tailGrabIdx = 0;          // which tail point the finger holds
-let tailLocal = [];           // last tail points in local units
-let tailStretch = 1, tailPull = [0, 0];   // how far the held tail is stretched, and how hard it tugs the body
-let tailRelax = 1, tailRelaxIdx = 0;      // after letting go, the stretched part snaps back to length
+let tailGrab = null;          // finger position (world units) while the tail is held
+let tailGrabIdx = 0;          // which tail point the finger holds (fixed for the whole drag)
+let tailStretch = 1, tailPull = [0, 0];   // how stretched the held tail is, and how hard it tugs the body
 let tailScreen = [];          // last drawn points in screen px, for hit testing
-function tailPoints() {
+let tailReleaseT = -1e9;      // when the tail was last let go (springs ease back in)
+let tailReleaseStretch = 1;   // how stretched it was at that moment (length eases back too)
+
+// The pose in local units, then carried into world units by the body's transform.
+function tailPoseLocal() {
   const len = clamp((halfW() - 60) / 100, 0.65, 1);   // shorter on a narrow portrait screen
   const pts = [TAIL.root.slice()];
-  // tailA = direction of the run along the floor (0 = flat), tailC = how hard the end curls up
+  // tailA = overall direction (0 = along the floor), tailC = how hard the end curls up
   let a = P.tailA.x + TAIL.drop, x = TAIL.root[0], y = TAIL.root[1];
   for (let i = 1; i <= TAIL.n; i++) {
     const k = i / TAIL.n;
-    a += (-TAIL.early * Math.exp(-k / TAIL.tau)                                  // turn out from under the body
-          + 0.5 * P.tailC.x * (TAIL.mid + Math.pow(k, TAIL.pw) * 2.4)) * SEG_K;   // sag, then curl up
+    a += (-TAIL.early * Math.exp(-k / TAIL.tau)
+          + 0.5 * P.tailC.x * (TAIL.mid + Math.pow(k, TAIL.pw) * 2.4)) * SEG_K;
     // two waves travelling down the tail, growing toward the tip
-    a += tailAmp * Math.pow(k, 1.4) * (Math.sin(tailPhase - i * 0.5 * SEG_K) + 0.35 * Math.sin(tailPhase * 1.7 - i * 0.8 * SEG_K)) * 0.7 * SEG_K;
-    a += tailOff[i];
-    tailAng[i] = a;
-    const segL = TAIL.seg * len * (i <= tailRelaxIdx ? tailRelax : 1);
-    x += Math.cos(a) * segL;
-    y += Math.sin(a) * segL;
+    a += tailAmp * Math.pow(k, 1.4) * (Math.sin(tailPhase - i * 0.5 * SEG_K)
+         + 0.35 * Math.sin(tailPhase * 1.7 - i * 0.8 * SEG_K)) * 0.7 * SEG_K;
+    x += Math.cos(a) * TAIL.seg * len;
+    y += Math.sin(a) * TAIL.seg * len;
     pts.push([x, y]);
   }
-  if (tailGrab && tailGrabIdx > 0) {
-    solveGrab(pts, TAIL.seg * len);
-    for (let i = 1; i < pts.length; i++) tailAng[i] = Math.atan2(pts[i][1] - pts[i - 1][1], pts[i][0] - pts[i - 1][0]);
-  }
-  tailLocal = pts;
   return pts;
 }
-// The held point sticks to the finger: a few FABRIK passes keep the segments
-// between it and the (fixed) root at their length, and the rest trails behind.
-function placeSeg(pts, i, j, L) {
-  const dx = pts[i][0] - pts[j][0], dy = pts[i][1] - pts[j][1], d = Math.hypot(dx, dy) || 1;
-  pts[i] = [pts[j][0] + dx / d * L, pts[j][1] + dy / d * L];
+function localToWorld(x, y) {               // tf() without the final screen mapping
+  const x1 = x * T.sx, y1 = y * T.sy, cy = -60 * T.sy;
+  const dy = y1 - cy, c = Math.cos(T.r), s = Math.sin(T.r);
+  return [x1 * c - dy * s + T.ox, x1 * s + dy * c + cy + T.oy];
 }
-function solveGrab(pts, L) {
-  const last = pts.length - 1;
-  // The tail keeps its path under the body and along the floor up to the body's
-  // corner, and only bends toward the finger from there, so it wraps round the
-  // body instead of cutting behind it.
-  let corner = pts.findIndex((p, i) => i >= TAIL_EXIT && p[0] > 82);
-  if (corner < 0) corner = TAIL_EXIT;
-  const anchor = Math.max(0, Math.min(corner, Math.min(tailGrabIdx, last) - 1)), root = pts[anchor].slice();
-  const dx = tailGrab[0] - root[0], dy = tailGrab[1] - root[1], dist = Math.hypot(dx, dy) || 1;
-  // Like a rope: pull further and more tail slides through the fingers, so the
-  // held point moves toward the tip instead of the tail jamming.
-  const g = clamp(Math.max(tailGrabIdx, anchor + Math.ceil(dist / (L * 1.15))), anchor + 1, last);
-  // Once the whole tail is out, it stretches a little (up to 1.7x), then tugs the body.
-  const reach = (g - anchor) * L;
-  tailStretch = clamp(dist / reach, 1, 1.7);
-  const over = Math.max(0, dist - reach * 1.7);
-  tailPull = [dx / dist * Math.min(over, 60), dy / dist * Math.min(over, 60)];
-  const Lg = L * tailStretch;
-  for (let it = 0; it < 8; it++) {
-    pts[g] = tailGrab.slice();
-    for (let i = g - 1; i >= anchor; i--) placeSeg(pts, i, i + 1, Lg);
-    pts[anchor] = root.slice();
-    for (let i = anchor + 1; i <= g; i++) placeSeg(pts, i, i - 1, Lg);
-  }
-  for (let i = g + 1; i < pts.length; i++) placeSeg(pts, i, i - 1, L);
-}
-// Exact inverse of tf(): screen px -> the pet's local units.
-function toLocalExact(px, py) {
-  const x2 = (px - BX) / U - T.ox, y2 = (py - BY) / U - T.oy;
-  const cy = -60 * T.sy, dy = y2 - cy, c = Math.cos(T.r), s = Math.sin(T.r);
-  return [(x2 * c + dy * s) / T.sx, (-x2 * s + dy * c + cy) / T.sy];
-}
-// Let go: hand the held shape to the per-segment springs so the tail whips
-// back into its pose instead of jumping.
-function releaseTail() {
-  const held = tailLocal.map(p => p.slice());
-  tailRelax = tailStretch; tailRelaxIdx = tailGrabIdx;
-  tailGrab = null; tailStretch = 1; tailPull = [0, 0];
-  tailOff.fill(0); tailVel.fill(0);
-  const pose = tailPoints();
-  const wrap = d => Math.atan2(Math.sin(d), Math.cos(d));
-  let prev = 0;
-  for (let i = 1; i <= TAIL.n && i < held.length; i++) {
-    const ha = Math.atan2(held[i][1] - held[i - 1][1], held[i][0] - held[i - 1][0]);
-    const pa = Math.atan2(pose[i][1] - pose[i - 1][1], pose[i][0] - pose[i - 1][0]);
-    const d = wrap(ha - pa);
-    tailOff[i] = wrap(d - prev); prev = d;
-  }
-}
-function tailPhysics(now, dt, e) {
-  if (!(dt > 0)) return;                            // two frames with the same timestamp
-  tailRelax = 1 + (tailRelax - 1) * Math.exp(-dt * 14);
-  // inertia: when the body accelerates, each segment is pushed the other way
-  const ax = (P.ox.v - lastBodyV[0]) / dt, ay = (P.oy.v - lastBodyV[1]) / dt;
-  const ar = (P.rot.v + P.spin.v - lastBodyV[2]) / dt;
-  lastBodyV = [P.ox.v, P.oy.v, P.rot.v + P.spin.v];
+
+function tailStep(now, dt, e) {
+  if (!(dt > 0)) return;                    // two frames with the same timestamp
+  tailPose = tailPoseLocal().map(p => localToWorld(p[0], p[1]));
   const n = TAIL.n;
-  const push = new Float32Array(n + 1);
-  for (let i = 1; i <= n; i++) {
-    const a = tailAng[i];
-    push[i] = clamp(0.003 * (ax * Math.sin(a) - ay * Math.cos(a)) - 0.02 * ar, -45, 45) * (0.3 + i / n) * SEG_K;
+  if (!tailP || tailP.length !== n + 1) {   // first frame: start at rest in the pose
+    tailP = tailPose.map(p => p.slice()); tailQ = tailPose.map(p => p.slice());
   }
-  const steps = Math.ceil(dt / 0.008), h = dt / steps;
-  for (let s = 0; s < steps; s++) {
-    for (let i = 1; i <= n; i++) {
-      tailVel[i] += (push[i] - 140 * tailOff[i] - 7 * tailVel[i]) * h;
-      tailOff[i] += tailVel[i] * h;
+  const held = tailGrab && tailGrabIdx > TAIL_PIN ? tailGrabIdx : -1;
+  // just after letting go the shape springs ease back to full strength and
+  // damping is higher, so the tail swings back with momentum instead of cracking like a whip
+  const ease = held >= 0 ? 0 : clamp((now - tailReleaseT) / ROPE.ease, 0, 1);
+  const kMul = held >= 0 ? ROPE.heldSoft : lerp(ROPE.heldSoft, 1, ease * ease);
+  const damp = ROPE.damp + (held >= 0 ? 0 : (1 - ease) * 7);
+  // each segment's rest length comes from the pose itself, so a squashed or
+  // stretched body never leaves the rope fighting its own shape (that buckles it)
+  const Ls = tailPose.map((p, i) => i ? Math.hypot(p[0] - tailPose[i - 1][0], p[1] - tailPose[i - 1][1]) : 0);
+  // ---- holding: never ask the rope for more than it can give ----
+  // The held point goes where the finger is, but no further from the tail's
+  // exit than the held stretch can reach at full (1.2x) length. That stretch
+  // lengthens evenly, so constraints and shape springs never fight (fighting is
+  // what made it shake). Any distance left over only tugs the body, smoothed.
+  let grabAt = null, holdStretch = 1, wantPull = [0, 0];
+  if (held >= 0) {
+    const a = tailP[TAIL_PIN], g = tailGrab;
+    let rest = 0;
+    for (let i = TAIL_PIN + 1; i <= held; i++) rest += Ls[i];
+    const dx = g[0] - a[0], dy = g[1] - a[1], d = Math.hypot(dx, dy) || 1e-6;
+    const reach = rest * ROPE.stretch;
+    grabAt = d > reach ? [a[0] + dx / d * reach, a[1] + dy / d * reach] : g.slice();
+    holdStretch = clamp(Math.min(d, reach) / rest, 1, ROPE.stretch);
+    tailStretch = d / rest;
+    const over = Math.max(0, d - reach);
+    wantPull = [dx / d * Math.min(over, 60), dy / d * Math.min(over, 60)];
+  } else tailStretch = 1;
+  const kPull = 1 - Math.exp(-dt * 6);
+  tailPull = [lerp(tailPull[0], wantPull[0], kPull), lerp(tailPull[1], wantPull[1], kPull)];
+
+  // ---- fixed-size physics steps, independent of the screen's frame timing ----
+  // (Verlet takes velocity from the last step, so uneven steps make it jitter)
+  const H = ROPE.step;
+  tailAcc = Math.min(tailAcc + dt, H * 12);
+  const maxV = ROPE.maxV * H / 0.008;
+  while (tailAcc >= H) {
+    tailAcc -= H;
+    // integrate: inertia + shape spring toward the pose (softer toward the tip, and while held)
+    for (let i = 0; i <= n; i++) {
+      const p = tailP[i], q = tailQ[i];
+      if (i <= TAIL_PIN) { tailQ[i] = p.slice(); tailP[i] = tailPose[i].slice(); continue; }
+      if (i === held) { tailQ[i] = p.slice(); tailP[i] = grabAt.slice(); continue; }  // keeps finger velocity
+      const k = i / n;
+      // near the root it holds the pose firmly, fading smoothly toward the tip
+      const K = ROPE.k * (1 - ROPE.tipSoft * k) * kMul + ROPE.rootK * Math.exp(-i / ROPE.rootFall);
+      const keep = 1 - damp * H;
+      let vx = (p[0] - q[0]) * keep, vy = (p[1] - q[1]) * keep;
+      const sp = Math.hypot(vx, vy);
+      if (sp > maxV) { vx *= maxV / sp; vy *= maxV / sp; }
+      tailQ[i] = p.slice();
+      tailP[i] = [p[0] + vx + K * (tailPose[i][0] - p[0]) * H * H,
+                  p[1] + vy + K * (tailPose[i][1] - p[1]) * H * H];
+    }
+    for (let it = 0; it < ROPE.iters; it++) {
+      // lengths: the held stretch lengthens evenly; after letting go it eases back
+      for (let i = 1; i <= n; i++) {
+        const a = tailP[i - 1], b = tailP[i];
+        const fixA = i - 1 <= TAIL_PIN || i - 1 === held, fixB = i <= TAIL_PIN || i === held;
+        if (fixA && fixB) continue;
+        const target = Ls[i] * (held >= 0 ? (i <= held ? holdStretch : 1) : lerp(tailReleaseStretch, 1, ease));
+        const dx = b[0] - a[0], dy = b[1] - a[1], d = Math.hypot(dx, dy) || 1e-6;
+        const corr = (d - target) / d;
+        const wa = fixA ? 0 : fixB ? 1 : 0.5, wb = fixB ? 0 : fixA ? 1 : 0.5;
+        a[0] += dx * corr * wa; a[1] += dy * corr * wa;
+        b[0] -= dx * corr * wb; b[1] -= dy * corr * wb;
+      }
+      // bending: every other point is gently kept at its pose distance, both
+      // ways, so the curve stays smooth (a one-sided version switched on and off and chattered)
+      for (let i = 1; i < n; i++) {
+        const a = tailP[i - 1], b = tailP[i + 1];
+        const fixA = i - 1 <= TAIL_PIN || i - 1 === held, fixB = i + 1 <= TAIL_PIN || i + 1 === held;
+        if (fixA && fixB) continue;
+        const stretchHere = held >= 0 && i + 1 <= held ? holdStretch : 1;
+        const want = stretchHere * Math.hypot(tailPose[i + 1][0] - tailPose[i - 1][0], tailPose[i + 1][1] - tailPose[i - 1][1]);
+        const dx = b[0] - a[0], dy = b[1] - a[1], d = Math.hypot(dx, dy) || 1e-6;
+        const corr = (d - want) / d * ROPE.bend;
+        const wa = fixA ? 0 : fixB ? 1 : 0.5, wb = fixB ? 0 : fixA ? 1 : 0.5;
+        a[0] += dx * corr * wa; a[1] += dy * corr * wa;
+        b[0] -= dx * corr * wb; b[1] -= dy * corr * wb;
+      }
     }
   }
-  for (let i = 1; i <= n; i++) if (!Number.isFinite(tailOff[i])) { tailOff[i] = 0; tailVel[i] = 0; }
-  // little moves of its own now and then
+  for (let i = 0; i <= n; i++) {            // never let a bad frame break the tail for good
+    if (!Number.isFinite(tailP[i][0]) || !Number.isFinite(tailP[i][1])) {
+      tailP = tailPose.map(p => p.slice()); tailQ = tailPose.map(p => p.slice()); break;
+    }
+  }
+  // little moves of its own now and then: nudges to the points' velocity
+  const kick = (from, to, vx, vy) => { for (let i = from; i <= to; i++) { tailQ[i][0] -= vx * ROPE.step * 60; tailQ[i][1] -= vy * ROPE.step * 60; } };
   if (now > nextTailMove) {
     nextTailMove = now + 2500 + Math.random() * 4000;
-    if (e !== 'sleep' && !tailGrab) {
+    if (e !== 'sleep' && held < 0) {
       const r = Math.random();
-      if (e === 'bored' && r < 0.4) { thumps = 3; nextThump = now; }                       // slap the floor
-      else if (r < 0.35) {                                                                  // tip twitch
-        const dir = Math.random() < 0.5 ? -1 : 1;
-        for (let i = n - 6; i <= n; i++) tailVel[i] += dir * 7 * SEG_K;
-      } else if (r < 0.6) tailBoostUntil = now + 1800;                                     // big lazy swish
-      else if (r < 0.8) tailCurlUntil = now + 1500;                                        // curl up tight
-      else for (let i = 1; i <= n; i++) tailVel[i] -= 2.5 * (i / n) * SEG_K;               // flick up
+      if (e === 'bored' && r < 0.4) { thumps = 3; nextThump = now; }                 // slap the floor
+      else if (r < 0.35) kick(n - 7, n, (Math.random() - 0.5) * 3, -1.6);             // tip twitch
+      else if (r < 0.6) tailBoostUntil = now + 1800;                                   // big lazy swish
+      else if (r < 0.8) tailCurlUntil = now + 1500;                                    // curl up tight
+      else kick(TAIL_EXIT, n, 0, -1.4);                                                // flick up
     }
   }
   if (thumps > 0 && now >= nextThump) {
-    for (let i = 5; i <= 12; i++) tailVel[i] -= 6 * SEG_K;
+    kick(TAIL_EXIT + 2, TAIL_EXIT + 10, 0, -1.8);
     thumps--; nextThump = now + 380;
   }
 }
+// Impulse from outside (sounds, shakes, sneezes): spin the free part of the tail.
+function tailKick(strength) {
+  if (!tailQ) return;
+  for (let i = TAIL_EXIT; i <= TAIL.n; i++) {
+    const k = i / TAIL.n;
+    tailQ[i][1] += strength * k * 0.02;     // positive = flick up
+  }
+}
 function drawTail() {
-  const pts = tailPoints().map(p => tf(p[0], p[1]));
+  if (!tailP) return;
+  const pts = tailP.map(p => [BX + p[0] * U, BY + p[1] * U]);
   ctx.beginPath();
   ctx.moveTo(pts[0][0], pts[0][1]);
   for (let i = 1; i < pts.length - 1; i++) {
@@ -423,11 +503,10 @@ function drawTail() {
   tailScreen = pts;
 }
 function hitTail(px, py) {
-  return tailScreen.slice(1).some(p => Math.hypot(p[0] - px, p[1] - py) < 26);
+  return tailScreen.slice(TAIL_GRAB_MIN).some(p => Math.hypot(p[0] - px, p[1] - py) < 26);
 }
 function tailTipWorld() {
-  const p = tailScreen[tailScreen.length - 1];
-  return p ? s2w(p[0], p[1]) : [120, -60];
+  return tailP ? tailP[TAIL.n].slice() : [120, -60];
 }
 function drawEyes(mode) {
   const h = P.eyeH.x, w = P.eyeW.x;
@@ -566,6 +645,8 @@ function drawParts(now, dt, col) {
   for (let i = parts.length - 1; i >= 0; i--) {
     const p = parts[i], k = (now - p.t0) / p.life;
     if (k >= 1) { parts.splice(i, 1); continue; }
+    if (k < 0) continue;                                    // not started yet
+    if (p.kind === 'crumb') p.vy += 500 * dt;
     p.x += p.vx * dt; p.y += p.vy * dt;
     const [sx, sy] = w2s(p.x, p.y);
     ctx.globalAlpha = 1 - k;
@@ -574,6 +655,15 @@ function drawParts(now, dt, col) {
       ctx.beginPath();
       ctx.moveTo(sx, sy);
       ctx.lineTo(sx + Math.cos(p.a) * 9 * U, sy + Math.sin(p.a) * 9 * U);
+      ctx.stroke();
+    } else if (p.kind === 'crumb') {
+      ctx.beginPath(); ctx.arc(sx, sy, 1.4 * U, 0, Math.PI * 2); ctx.fill();
+    } else if (p.kind === 'heart') {                        // ♡ as line art
+      const x = sx + Math.sin(k * 6) * 3 * U, h = 5 * U * (0.8 + 0.4 * Math.min(1, k * 4));
+      ctx.beginPath();
+      ctx.moveTo(x, sy + h * 0.9);
+      ctx.bezierCurveTo(x - h * 1.6, sy - h * 0.2, x - h * 0.7, sy - h * 1.4, x, sy - h * 0.5);
+      ctx.bezierCurveTo(x + h * 0.7, sy - h * 1.4, x + h * 1.6, sy - h * 0.2, x, sy + h * 0.9);
       ctx.stroke();
     } else {                                                // ♪ as line art
       const x = sx + Math.sin(k * 7) * 4 * U;
@@ -843,9 +933,10 @@ let act = null, nextAct = now0 + 8000, actSpeed = 1;
 const actTime = now => (now - act.t0) / 1000 * actSpeed;
 const recentActs = [];
 function pickAct() {
-  const names = Object.keys(ACTS).filter(n => !recentActs.includes(n));
-  let r = Math.random() * names.reduce((s, n) => s + ACTS[n].w, 0);
-  for (const n of names) { r -= ACTS[n].w; if (r <= 0) return n; }
+  const wt = n => (typeof ACTS[n].w === 'function' ? ACTS[n].w() : ACTS[n].w);
+  const names = Object.keys(ACTS).filter(n => !recentActs.includes(n) && wt(n) > 0);
+  let r = Math.random() * names.reduce((s, n) => s + wt(n), 0);
+  for (const n of names) { r -= wt(n); if (r <= 0) return n; }
   return names[0];
 }
 function startAct(name, opts = {}) {
@@ -860,6 +951,7 @@ function startAct(name, opts = {}) {
 function endAct(now) {
   if (act.def.cleanup) act.def.cleanup(act, true);
   act = null;
+  if (queuedAct) { const q = queuedAct; queuedAct = null; startAct(q); return; }
   const bored = baseExpr(now) === 'bored';
   nextAct = now + (bored ? 4000 + Math.random() * 6000 : 9000 + Math.random() * 12000);
 }
@@ -911,6 +1003,7 @@ function update(now, dt) {
     if (press || e === 'sleep') stopAct();
     else if (act.def.step(actTime(now), o, act) === false) endAct(now);
   } else maybeStartAct(now, e);
+  feedUpdate(now, dt, o, e);
 
   // blinking
   if (now > nextBlink && o.mode === 'line' && e !== 'sleep') {
@@ -969,7 +1062,7 @@ function update(now, dt) {
     o.tailAmp = 0;
     o.ox += tailPull[0] * 0.5; o.oy += Math.min(0, tailPull[1]) * 0.15;   // gets dragged along
     if (tailStretch > 1.35) { o.mode = 'squeeze'; o.perkL = o.perkR = -0.3; }  // that's too far!
-    look(o, tailGrab[0] + T.ox, tailGrab[1] + T.oy);
+    look(o, tailGrab[0], tailGrab[1]);
     o.perkR += 0.3; o.perkL -= 0.15; o.rot = 0.1;
   }
 
@@ -999,7 +1092,6 @@ function update(now, dt) {
   // integrate
   const n = Math.ceil(dt / 0.008);
   for (let i = 0; i < n; i++) springs.forEach(s => s.step(dt / n));
-  tailPhysics(now, dt, e);
 
   // keep spin bounded once it settles
   if (Math.abs(P.spin.t - P.spin.x) < 0.01 && Math.abs(P.spin.v) < 0.05 && P.spin.t !== 0) {
@@ -1013,6 +1105,7 @@ function update(now, dt) {
     r: P.rot.x + P.spin.x,
     ox: P.ox.x, oy: P.oy.x,
   };
+  tailStep(now, dt, e);                             // after T, so the rope follows this frame's body
   for (let i = props.length - 1; i >= 0; i--) {
     props[i].update(now, dt);
     if (props[i].dead) props.splice(i, 1);
@@ -1065,7 +1158,7 @@ function capture(ev) { try { cv.setPointerCapture(ev.pointerId); } catch {} }   
 cv.addEventListener('pointerdown', ev => {
   const now = performance.now();
   pointer = { x: ev.clientX, y: ev.clientY, t: now };
-  closePanel();
+  closePanel(); closeTray();
   armSensors();
   const wasAsleep = sleeping;
   poke(now);
@@ -1076,10 +1169,10 @@ cv.addEventListener('pointerdown', ev => {
     capture(ev);
     press = { id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY,
               t0: now, tail: true, mode: 'tailPending', travel: 0 };
-    let best = 2, bestD = Infinity;
+    let best = TAIL_GRAB_MIN, bestD = Infinity;
     tailScreen.forEach((q, i) => {
       const d = Math.hypot(q[0] - ev.clientX, q[1] - ev.clientY);
-      if (i >= 2 && d < bestD) { bestD = d; best = i; }
+      if (i >= TAIL_GRAB_MIN && d < bestD) { bestD = d; best = i; }
     });
     tailGrabIdx = best;
     return;
@@ -1105,7 +1198,7 @@ cv.addEventListener('pointermove', ev => {
   if (press.tail) {
     if (press.mode === 'tailPending' && Math.hypot(press.x - press.x0, press.y - press.y0) > MOVE_PX) press.mode = 'tailDrag';
     if (press.mode === 'tailDrag') {
-      tailGrab = toLocalExact(press.x, press.y);
+      tailGrab = s2w(press.x, press.y);
       if (press.travel > 260) setExpr('happy', 600); else setExpr('curious', 400);
     }
     return;
@@ -1126,8 +1219,17 @@ function endPress(ev) {
   clearTimeout(p.timer);
   press = null;
   if (p.tail) {
-    if (p.mode !== 'tailDrag') tailGrab = null;
-    if (p.mode === 'tailDrag') { releaseTail(); setExpr('happy', 900); }       // whips back into place
+    if (tailGrab) {                                   // remember how stretched it is so it eases back
+      tailReleaseT = now;
+      let sum = 0, rest = 0;
+      for (let i = TAIL_PIN + 1; i <= tailGrabIdx; i++) {
+        sum += Math.hypot(tailP[i][0] - tailP[i - 1][0], tailP[i][1] - tailP[i - 1][1]);
+        rest += Math.hypot(tailPose[i][0] - tailPose[i - 1][0], tailPose[i][1] - tailPose[i - 1][1]);
+      }
+      tailReleaseStretch = clamp(sum / (rest || 1), 1, ROPE.stretch);
+    }
+    tailGrab = null;                                  // the rope keeps the finger's momentum and springs back
+    if (p.mode === 'tailDrag') setExpr('happy', 900);
     else if (ev.type === 'pointerup') {
       if (now - lastTailTap < 320) { lastTailTap = -1e9; startAct('chaseTail'); }
       else {                                          // startled: looks round at it
@@ -1314,6 +1416,311 @@ if (window.TRI_NATIVE) {
 } else if ('serviceWorker' in navigator && window.isSecureContext) {
   navigator.serviceWorker.register('sw.js').catch(err => console.warn('SW 注册失败', err));
 }
+
+// ---------- feeding ----------
+// Food lives in the world as props with gravity. Drag it out of the tray and
+// drop or throw it; tap a tray item to drop it from above. The pet watches
+// food in the air, catches it near its head, otherwise walks over, sniffs and
+// eats it in bites. Fullness drains with real time and is remembered.
+const FOOD = {
+  fish:   { r: 6, bites: 3, fill: 35, label: '小鱼' },
+  milk:   { r: 8, bites: 4, fill: 20, label: '牛奶' },
+  catnip: { r: 5, bites: 2, fill: 5,  label: '猫薄荷' },
+};
+const HUNGER_HOURS = 6;                 // from full to starving
+let hunger = 40;                        // 0 = stuffed, 100 = starving
+let queuedAct = null;                   // activity to start right after the current one
+let heldFood = null;                    // food the finger is dragging from the tray
+(function loadHunger() {
+  try {
+    const v = parseFloat(localStorage.getItem('tri.hunger'));
+    const t = parseFloat(localStorage.getItem('tri.hungerT'));
+    if (Number.isFinite(v)) hunger = v;
+    if (Number.isFinite(t)) hunger += (Date.now() - t) / 3600000 * (100 / HUNGER_HOURS);
+  } catch {}
+  hunger = clamp(hunger, 0, 100);
+})();
+function saveHunger() {
+  try { localStorage.setItem('tri.hunger', hunger.toFixed(2)); localStorage.setItem('tri.hungerT', String(Date.now())); } catch {}
+}
+setInterval(saveHunger, 10000);
+document.addEventListener('visibilitychange', saveHunger);
+
+const foods = () => props.filter(p => p.isFood && !p.dead);
+
+function makeFood(kind, x, y) {
+  const def = FOOD[kind];
+  return {
+    isFood: true, kind, x, y, vx: 0, vy: 0, r: def.r, held: true, onFloor: false,
+    bites: 0, done: false, alpha: 1, dead: false, landedAt: 0, refused: false,
+    update(now, dt) {
+      if (this.held) return;
+      if (this.done || this.refused) { this.alpha -= dt * (this.refused ? 0.6 : 2); if (this.alpha <= 0) this.dead = true; }
+      if (this.caught) return;
+      this.vy += 900 * dt;
+      this.x += this.vx * dt; this.y += this.vy * dt;
+      const lim = Math.max(20, halfW() - 100);    // stays where the pet can walk to it
+      if (this.x < -lim) { this.x = -lim; this.vx = Math.abs(this.vx) * 0.5; }
+      if (this.x > lim) { this.x = lim; this.vx = -Math.abs(this.vx) * 0.5; }
+      if (this.y > -this.r) {
+        this.y = -this.r;
+        if (Math.abs(this.vy) > 120) { this.vy = -this.vy * 0.35; this.vx *= 0.8; }
+        else { this.vy = 0; this.vx *= Math.max(0, 1 - 8 * dt); }
+      }
+      const was = this.onFloor;
+      this.onFloor = this.y >= -this.r - 0.5 && Math.abs(this.vy) < 1 && Math.abs(this.vx) < 15;
+      if (this.onFloor && !was) this.landedAt = now;
+    },
+    draw(now, col) {
+      const [sx, sy] = w2s(this.x, this.y);
+      ctx.globalAlpha = clamp(this.alpha, 0, 1);
+      drawFood(this.kind, sx, sy, this.bites, now, col);
+      ctx.globalAlpha = 1;
+    },
+  };
+}
+// Line-art food, centred on (sx, sy) in screen px.
+function drawFood(kind, sx, sy, bites, now, col) {
+  const u = U, lw = 2.4 * U;
+  ctx.lineWidth = lw; ctx.strokeStyle = col; ctx.fillStyle = col;
+  if (kind === 'fish') {
+    const s = 1 - bites * 0.22;                     // smaller with every bite
+    if (s <= 0.2) return;
+    const wob = Math.sin(now / 180) * 0.6;
+    ctx.beginPath(); ctx.ellipse(sx, sy, 10 * s * u, 5.5 * s * u, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(sx + 9 * s * u, sy);
+    ctx.lineTo(sx + 16 * s * u, sy - (5 + wob) * s * u);
+    ctx.lineTo(sx + 16 * s * u, sy + (5 - wob) * s * u); ctx.closePath(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(sx - 4.5 * s * u, sy - 1 * s * u, 1.2 * u, 0, Math.PI * 2); ctx.fill();
+  } else if (kind === 'milk') {
+    // bowl stays; the milk line sinks with every sip
+    ctx.beginPath(); ctx.moveTo(sx - 13 * u, sy - 3 * u); ctx.lineTo(sx + 13 * u, sy - 3 * u); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(sx - 12 * u, sy - 3 * u);
+    ctx.quadraticCurveTo(sx - 11 * u, sy + 8 * u, sx, sy + 8 * u);
+    ctx.quadraticCurveTo(sx + 11 * u, sy + 8 * u, sx + 12 * u, sy - 3 * u); ctx.stroke();
+    const k = bites / FOOD.milk.bites;
+    if (k < 1) {
+      const w = 9 * (1 - k * 0.55), y = sy + (0.5 + k * 5) * u;
+      ctx.beginPath(); ctx.moveTo(sx - w * u, y); ctx.quadraticCurveTo(sx, y + 2 * u, sx + w * u, y); ctx.stroke();
+    }
+  } else {
+    const s = 1 - bites * 0.35;
+    if (s <= 0.2) return;
+    ctx.beginPath();
+    ctx.moveTo(sx - 9 * s * u, sy + 2 * s * u);
+    ctx.quadraticCurveTo(sx - 1 * s * u, sy - 9 * s * u, sx + 10 * s * u, sy - 3 * s * u);
+    ctx.quadraticCurveTo(sx + 2 * s * u, sy + 7 * s * u, sx - 9 * s * u, sy + 2 * s * u); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(sx - 7 * s * u, sy + 1.5 * s * u); ctx.lineTo(sx + 8 * s * u, sy - 2.5 * s * u); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(sx - 9 * s * u, sy + 2 * s * u); ctx.lineTo(sx - 12 * s * u, sy + 6 * s * u); ctx.stroke();
+  }
+}
+function crumbs(x, y) {
+  const now = performance.now();
+  for (let i = 0; i < 4; i++) {
+    const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.4;
+    parts.push({ kind: 'crumb', x, y, vx: Math.cos(a) * 60, vy: Math.sin(a) * 80 - 20, t0: now, life: 500 });
+  }
+}
+function hearts(x, y, n = 3) {
+  const now = performance.now();
+  for (let i = 0; i < n; i++) {
+    parts.push({ kind: 'heart', x: x + (i - (n - 1) / 2) * 22, y: y - i * 6, vx: (Math.random() - 0.5) * 12, vy: -38 - i * 6,
+                 t0: now + i * 180, life: 1600 });
+  }
+}
+
+function eatAct(food, opts = {}) {
+  if (act) stopAct();
+  startAct(hunger < 12 ? 'refuse' : 'eat', { food, ...opts });
+}
+
+Object.assign(ACTS, {
+  // 吃：走过去 → 低头闻 → 一口一口吃 → 满足
+  eat: { w: 0, step(t, o, a) {
+    const f = a.food;
+    if (!f || (f.dead && a.phase !== 'full')) return false;   // the food fades once eaten; the happy part still plays
+    const dt = t - (a.lastT ?? t); a.lastT = t;
+    const lim = Math.max(20, halfW() - 100);
+    const tx = clamp(f.x, -lim, lim);
+    if (!a.phase) { a.phase = 'go'; a.px = T.ox; }
+    Object.assign(o, { tailA: -0.05, tailC: -0.3, tailAmp: 0.16, tailSpd: 5 });
+    if (a.phase === 'go') {
+      const step = 75 * dt;
+      if (Math.abs(tx - a.px) <= step) { a.px = tx; if (f.onFloor) { a.phase = 'sniff'; a.t1 = t; } }
+      else a.px += Math.sign(tx - a.px) * step;
+      o.ox = a.px;
+      if (Math.abs(tx - a.px) > 1) { const ph = t * 12; o.rot = Math.sin(ph) * 0.07; o.oy = -Math.abs(Math.sin(ph)) * 4; }
+      look(o, f.x, f.y);
+      o.perkL = o.perkR = 0.3; o.eyeH = 10;
+      return t < 15;
+    }
+    o.ox = a.px;
+    if (a.phase === 'sniff') {
+      o.oy = 5; o.sy = 0.93; o.gaze = [0, 6]; o.perkL = o.perkR = 0.38;
+      if (t - a.t1 > 0.6) { a.phase = 'bite'; a.t2 = t; }
+      return true;
+    }
+    if (a.phase === 'bite') {
+      const n = FOOD[f.kind].bites, gap = f.kind === 'milk' ? 0.42 : 0.55;
+      const k = Math.floor((t - a.t2) / gap);
+      if (k < n && at(a, t, a.t2 + k * gap, 'b' + k)) {
+        P.sy.v -= 5; P.oy.v += 70;
+        f.bites = k + 1;
+        crumbs(f.x, f.y - 4);
+      }
+      o.oy = 4; o.sy = 0.95; o.mode = 'happy'; o.perkL = o.perkR = 0.2;
+      if (t - a.t2 > n * gap + 0.25) { a.phase = 'full'; a.t3 = t; a.ate = true; f.done = true; }
+      return true;
+    }
+    // full: pleased with itself
+    o.mode = 'happy'; o.perkL = o.perkR = 0.3;
+    Object.assign(o, { tailA: -0.1, tailC: -0.34, tailAmp: 0.2, tailSpd: 6 });
+    if (at(a, t, a.t3)) {
+      hunger = clamp(hunger - FOOD[f.kind].fill, 0, 100); saveHunger();
+      hearts(T.ox, -190);
+      P.oy.v -= 200;
+    }
+    if (f.kind === 'milk') { o.sy *= 1 + Math.sin(t * 60) * 0.008; o.mode = 'closed'; }   // purr
+    return t - a.t3 < (f.kind === 'milk' ? 2.2 : 1.2);
+  },
+  cleanup(a, natural) {
+    if (natural && a.ate && a.food.kind === 'catnip') queuedAct = 'zoomies';   // here it comes
+  } },
+
+  // 吃不下了：看一眼，扭头
+  refuse: { w: 0, step(t, o, a) {
+    const f = a.food;
+    if (!f || f.dead) return false;
+    if (t < 0.7) { look(o, f.x, f.y); o.perkL = o.perkR = 0.2; }
+    else { o.rot = -0.18; o.mode = 'closed'; o.perkL = o.perkR = -0.3; o.gaze = [-8, -2]; }
+    if (at(a, t, 0.9)) P.tailA.v -= 8;
+    if (at(a, t, 2.4)) f.refused = true;
+    return t < 2.6;
+  } },
+
+  // 饿了：望着食物按钮，想小鱼
+  beg: { w: () => (hunger > 65 ? 4 : 0), step(t, o, a) {
+    const r = $('foodBtn').getBoundingClientRect();
+    const [bx, by] = s2w(r.left + r.width / 2, r.top + r.height / 2);
+    look(o, bx, by);
+    o.perkL = o.perkR = -0.12; o.eyeH = 9;
+    Object.assign(o, { tailA: 0.04, tailC: -0.18, tailAmp: 0.05, tailSpd: 1.2 });
+    if (at(a, t, 0.4)) P.oy.v -= 120;
+    return t < 5;
+  },
+  draw(t, a, col) { ACTS.daydream.draw(t, a, col); } },      // the little fish thought bubble
+
+  // 猫薄荷：满屏乱窜、跳、转圈，然后瘫倒
+  zoomies: { w: 0, step(t, o, a) {
+    const lim = Math.max(20, halfW() - 100);
+    if (t < 4.2) {
+      const legs = [[0, 0], [0.5, lim], [1.1, -lim], [1.7, lim * 0.6], [2.3, -lim * 0.8], [3.0, lim], [3.6, 0]];
+      o.ox = track(legs, t);
+      o.rot = Math.sin(t * 16) * 0.12;
+      o.oy = -Math.abs(Math.sin(t * 9)) * 14;
+      o.mode = Math.sin(t * 5) > 0 ? 'happy' : 'dizzy';
+      o.perkL = Math.sin(t * 13) * 0.4; o.perkR = -o.perkL;
+      Object.assign(o, { tailA: -0.1, tailAmp: 0.4, tailSpd: 12 });
+      if (at(a, t, 2.6)) P.spin.t += Math.PI * 2;
+      [0.4, 1.4, 2.0, 3.3].forEach((k, i) => { if (at(a, t, k, 'h' + i)) P.oy.v -= 260; });
+    } else {                                     // flop
+      o.sy = 0.82; o.mode = 'happy'; o.perkL = o.perkR = -0.35;
+      Object.assign(o, { tailA: 0.02, tailC: -0.12, tailAmp: 0.04, tailSpd: 1 });
+      if (at(a, t, 4.2)) hearts(T.ox, -150, 2);
+    }
+    return t < 6.2;
+  } },
+});
+
+// Per frame: hunger, watching food, catching it, going to eat it.
+function feedUpdate(now, dt, o, e) {
+  hunger = clamp(hunger + dt / 3600 * (100 / HUNGER_HOURS), 0, 100);
+  const all = foods();
+  // watching food in the finger or in the air
+  const watch = heldFood || all.find(f => !f.onFloor && !f.caught && !f.done);
+  if (watch && e !== 'sleep' && !(act && (act.name === 'eat' || act.name === 'refuse'))) {
+    look(o, watch.x, watch.y);
+    o.perkL = Math.max(o.perkL, 0.3); o.perkR = Math.max(o.perkR, 0.3);
+    if (hunger > 20) Object.assign(o, { tailAmp: 0.18, tailSpd: 6 });
+    lastInteract = now;
+  }
+  const eating = act && (act.name === 'eat' || act.name === 'refuse');
+  for (const f of all) {
+    if (f.held || f.done || f.refused) continue;
+    // catch it out of the air when it falls past the head
+    if (!eating && !f.onFloor && f.vy > 0 && !sleeping && !press &&
+        Math.hypot(f.x - T.ox, f.y - (T.oy - 120 * T.sy)) < 48 && hunger >= 12) {
+      f.caught = true; f.x = T.ox; f.y = -f.r; f.vx = f.vy = 0; f.onFloor = true;
+      P.oy.v -= 260; P.earL.v += 8; P.earR.v += 8;
+      eatAct(f, { phase: 'bite', px: T.ox, t2: 0.05 });
+      return;
+    }
+    if (f.onFloor && !eating && !press) {
+      if (sleeping) { if (now - f.landedAt > 1500) poke(now); }     // the smell wakes it
+      else { eatAct(f); return; }
+    }
+  }
+}
+
+// ---- tray UI ----
+const foodBtn = $('foodBtn'), tray = $('tray');
+function updateTrayUI() {
+  $('fullBar').style.width = Math.round(100 - hunger) + '%';
+  foodBtn.classList.toggle('hungry', hunger > 65);
+}
+setInterval(updateTrayUI, 1000);
+updateTrayUI();
+foodBtn.addEventListener('click', e => {
+  e.stopPropagation(); closePanel(); updateTrayUI();
+  tray.classList.toggle('open');
+});
+function closeTray() { tray.classList.remove('open'); }
+tray.querySelectorAll('.food').forEach(el => {
+  let drag = null;
+  el.addEventListener('pointerdown', ev => {
+    ev.preventDefault();
+    try { el.setPointerCapture(ev.pointerId); } catch {}
+    drag = { id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, moved: false, hist: [] };
+  });
+  el.addEventListener('pointermove', ev => {
+    if (!drag || ev.pointerId !== drag.id) return;
+    if (!drag.moved && Math.hypot(ev.clientX - drag.x0, ev.clientY - drag.y0) > 8) {
+      drag.moved = true;
+      const [wx, wy] = s2w(ev.clientX, ev.clientY);
+      heldFood = addProp(makeFood(el.dataset.kind, wx, wy));
+      closeTray(); poke(performance.now());
+    }
+    if (heldFood) {
+      const [wx, wy] = s2w(ev.clientX, ev.clientY);
+      heldFood.x = wx; heldFood.y = wy;
+      drag.hist.push([performance.now(), wx, wy]);
+      if (drag.hist.length > 6) drag.hist.shift();
+    }
+  });
+  const end = ev => {
+    if (!drag || ev.pointerId !== drag.id) return;
+    const d = drag; drag = null;
+    if (heldFood) {                            // let go: keep the throw's speed
+      const f = heldFood; heldFood = null;
+      // throw speed from the last 100 ms only: a finger that stopped before letting go just sets it down
+      const tNow = performance.now(), h = d.hist.filter(q => tNow - q[0] < 100);
+      if (h.length >= 2) {
+        const [t0, x0, y0] = h[0], [t1, x1, y1] = h[h.length - 1], s = Math.max(0.016, (t1 - t0) / 1000);
+        f.vx = clamp((x1 - x0) / s, -900, 900); f.vy = clamp((y1 - y0) / s, -900, 900);
+      }
+      f.held = false;
+      // dropped right on the pet: put it in front of it
+      if (hitPet(...w2s(f.x, f.y)) && Math.hypot(f.vx, f.vy) < 200) { f.x = T.ox; f.vx = 0; f.vy = 0; }
+    } else if (ev.type === 'pointerup') {      // a tap: drop it from above, next to the pet
+      const f = addProp(makeFood(el.dataset.kind, T.ox + (Math.random() - 0.5) * 30, -280));
+      f.held = false; closeTray(); poke(performance.now());
+    }
+  };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+});
+$('btnHungry').addEventListener('click', () => { hunger = 85; saveHunger(); updateTrayUI(); closePanel(); nextAct = 0; });
 
 // first-run hint
 const hint = $('hint');
