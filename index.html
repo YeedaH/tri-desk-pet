@@ -61,7 +61,7 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="hint">摸摸耳朵 · 点一下 · 长按 · 拖一拖 · 双击</div>
+<div id="hint">摸摸耳朵 · 拉拉尾巴 · 长按 · 拖一拖 · 双击</div>
 <button id="menuBtn" aria-label="设置">···</button>
 <div id="panel">
   <label class="row"><span>声音感知<small>跟着音乐弹，被吓一跳</small></span><input type="checkbox" class="sw" id="optMic"></label>
@@ -115,6 +115,8 @@ const P = {
   ly:   new Spring(0, 120, 16),
   glow: new Spring(1, 4, 4),      // overall brightness (dims while asleep)
   cross: new Spring(0, 120, 16),  // eyes pulled inward (cross-eyed)
+  tailA: new Spring(0, 70, 7),     // tail run direction (0 = along the floor to the right, negative = up)
+  tailC: new Spring(-0.26, 60, 8), // how hard the tail end curls up
 };
 const springs = Object.values(P);
 
@@ -130,6 +132,7 @@ let nextCurious = now0 + 20000;
 let pointer = { x: 0, y: 0, t: -1e9 };
 let press = null;          // active gesture on the pet
 let lastTap = { t: -1e9 };
+let lastTailTap = -1e9, lastTailPos = [0, 0];
 let pettingUntil = 0;
 let dizzyUntil = 0;
 let nightSim = false;
@@ -160,10 +163,6 @@ function curExpr(now) { return now < exprUntil ? expr : baseExpr(now); }
 // ---------- geometry ----------
 // Local coords: base centre at (0,0), apex at (0,-160), y grows downward.
 const A = [0, -160], B = [92, 0], C = [-92, 0];
-const EAR = {
-  L: { r1: [-17.9, -129], r2: [-35.8, -98], v: [-37.15, -46.5], dir: 1 },
-  R: { r1: [17.9, -129],  r2: [35.8, -98],  v: [37.15, -46.5],  dir: -1 },
-};
 let T = { sx: 1, sy: 1, r: 0, ox: 0, oy: 0 };
 
 function tf(x, y) {
@@ -201,14 +200,164 @@ function drawBody() {
   ctx.arcTo(b[0], b[1], c[0], c[1], r);
   ctx.arcTo(c[0], c[1], a[0], a[1], r);
   ctx.closePath();
+  ctx.fillStyle = '#111';   // hides the ear roots: ears stand behind the head
+  ctx.fill();
   ctx.stroke();
 }
-function drawEar(e, perk, len) {
-  const mx = (e.r1[0] + e.r2[0]) / 2, my = (e.r1[1] + e.r2[1]) / 2;
-  const th = perk * e.dir, c = Math.cos(th), s = Math.sin(th);
-  const vx = e.v[0] * len, vy = e.v[1] * len;
-  const tip = [mx + vx * c - vy * s, my + vx * s + vy * c];
-  poly([e.r1, tip, e.r2]);
+// Cat ears (after the reference drawings): a symmetric triangle with straight
+// sides and a rounded tip, tilted a little outward. Each ear stands BEHIND the
+// head: its outer base corner sits on the head's slope and the rest of its
+// base is hidden inside the head, which is filled with the background colour.
+const EAR = {
+  O: [-38.64, -92.8], // outer base corner, 42% down the left slope (mirrored for the right ear)
+  base: 58,          // base width
+  h: 74,             // height from the base
+  tilt: 0.40,        // lean outward from vertical, radians (perk tilts it back up)
+  tipR: 9,           // tip rounding
+};
+function earGeom(side, perk, len) {           // side: -1 left, +1 right
+  const phi = EAR.tilt - perk;
+  const ax = -Math.sin(phi), ay = -Math.cos(phi);   // axis (left ear), pointing up-outward
+  const px = Math.cos(phi), py = -Math.sin(phi);    // along the base, toward the head's centre
+  const O = EAR.O;
+  const I = [O[0] + px * EAR.base, O[1] + py * EAR.base];
+  const M = [(O[0] + I[0]) / 2, (O[1] + I[1]) / 2];
+  const tip = [M[0] + ax * EAR.h * len, M[1] + ay * EAR.h * len];
+  // X: where the ear's inner edge disappears behind the head (crosses the left slope,
+  // the line 160x + 92y + 14720 = 0). O..X is the stretch of scalp the ear grows from.
+  const Lf = p => 160 * p[0] + 92 * p[1] + 14720;
+  const t = clamp(Lf(I) / ((Lf(I) - Lf(tip)) || 1), 0, 1);
+  const X = [lerp(I[0], tip[0], t), lerp(I[1], tip[1], t)];
+  const f = p => (side < 0 ? p : [-p[0], p[1]]);
+  return { O: f(O), I: f(I), M: f(M), X: f(X), tip: f(tip), side };
+}
+// Closed polygon in local coords with rounded corners (radius per corner, in units).
+function roundedPath(pts, radii) {
+  const n = pts.length;
+  ctx.beginPath();
+  for (let i = 0; i < n; i++) {
+    const p = pts[i], prev = pts[(i + n - 1) % n], next = pts[(i + 1) % n];
+    const d1 = Math.hypot(prev[0] - p[0], prev[1] - p[1]) || 1;
+    const d2 = Math.hypot(next[0] - p[0], next[1] - p[1]) || 1;
+    const k1 = Math.min(0.5, radii[i] / d1), k2 = Math.min(0.5, radii[i] / d2);
+    const a = tf(p[0] + (prev[0] - p[0]) * k1, p[1] + (prev[1] - p[1]) * k1);
+    const c = tf(p[0], p[1]);
+    const b = tf(p[0] + (next[0] - p[0]) * k2, p[1] + (next[1] - p[1]) * k2);
+    if (i === 0) ctx.moveTo(a[0], a[1]); else ctx.lineTo(a[0], a[1]);
+    ctx.quadraticCurveTo(c[0], c[1], b[0], b[1]);
+  }
+  ctx.closePath();
+}
+function drawEar(side, perk, len, col) {
+  const g = earGeom(side, perk, len);
+  roundedPath([g.O, g.tip, g.I], [2, EAR.tipR, 2]);
+  ctx.fillStyle = '#111';
+  ctx.fill();
+  ctx.stroke();
+  // Inner ear: a smaller solid triangle on the same axis, leaving a clear gap
+  // to the outline. Its base is hidden by the head, so it grows out of the scalp.
+  const lp = (a, b, k) => [lerp(a[0], b[0], k), lerp(a[1], b[1], k)];
+  // Sits on the visible scalp between O and X, tucked 3 units under the head's
+  // outline so it reads as attached, and stops well short of the ear's outline.
+  const tuck = p => [p[0] - side * 0.867 * 3, p[1] + 0.498 * 3];
+  const S = lp(g.O, g.X, 0.5);
+  const inner = [tuck(lp(g.O, g.X, 0.27)), lp(S, g.tip, 0.5), tuck(lp(g.O, g.X, 0.73))];
+  roundedPath(inner, [1.5, 4, 1.5]);
+  ctx.fillStyle = col;
+  ctx.fill();
+}
+// ---------- tail ----------
+// A chain of short segments starting inside the body's lower right corner (so
+// the head hides its root). Each segment turns by the curl, plus a travelling
+// sine wave for wagging that grows toward the tip.
+// Leaves the middle of the bottom edge heading down, turns to run along the
+// floor just under the body, and curls up past the right-hand corner.
+const TAIL = { root: [0, -6], n: 16, seg: 10, drop: 1.2, early: 0.3, earlyK: 0.27, curlK: 0.5 };
+let tailPhase = 0, tailAmp = 0.06, tailSpd = 1.6;
+// Per-segment bend on top of the pose, each with its own little spring, so the
+// tail lags behind the body (hops, spins, walking) and can twitch on its own.
+const tailOff = new Float32Array(TAIL.n + 1), tailVel = new Float32Array(TAIL.n + 1);
+const tailAng = new Float32Array(TAIL.n + 1);      // last drawn segment angles
+let lastBodyV = [0, 0, 0];
+let nextTailMove = now0 + 3000, tailBoostUntil = 0, tailCurlUntil = 0, thumps = 0, nextThump = 0;
+let tailGrab = null;          // finger position (local units) while the tail is held
+let tailScreen = [];          // last drawn points in screen px, for hit testing
+function tailPoints() {
+  const len = clamp((halfW() - 60) / 100, 0.65, 1);   // shorter on a narrow portrait screen
+  const pts = [TAIL.root.slice()];
+  // tailA = direction of the run along the floor (0 = flat), tailC = how hard the end curls up
+  let a = P.tailA.x + TAIL.drop, x = TAIL.root[0], y = TAIL.root[1];
+  for (let i = 1; i <= TAIL.n; i++) {
+    const k = i / TAIL.n;
+    if (k <= TAIL.earlyK) a -= TAIL.early;                                     // drop out, then level off
+    if (k > TAIL.curlK) a += P.tailC.x * (k - TAIL.curlK) / (1 - TAIL.curlK) * 2.2;  // curl up toward the tip
+    // two waves travelling down the tail, growing toward the tip
+    a += tailAmp * Math.pow(k, 1.4) * (Math.sin(tailPhase - i * 0.5) + 0.35 * Math.sin(tailPhase * 1.7 - i * 0.8)) * 0.7;
+    a += tailOff[i];
+    tailAng[i] = a;
+    x += Math.cos(a) * TAIL.seg * len;
+    y += Math.sin(a) * TAIL.seg * len;
+    pts.push([x, y]);
+  }
+  return pts;
+}
+function tailPhysics(now, dt, e) {
+  if (!(dt > 0)) return;                            // two frames with the same timestamp
+  // inertia: when the body accelerates, each segment is pushed the other way
+  const ax = (P.ox.v - lastBodyV[0]) / dt, ay = (P.oy.v - lastBodyV[1]) / dt;
+  const ar = (P.rot.v + P.spin.v - lastBodyV[2]) / dt;
+  lastBodyV = [P.ox.v, P.oy.v, P.rot.v + P.spin.v];
+  const n = TAIL.n;
+  const push = new Float32Array(n + 1);
+  for (let i = 1; i <= n; i++) {
+    const a = tailAng[i];
+    push[i] = clamp(0.003 * (ax * Math.sin(a) - ay * Math.cos(a)) - 0.02 * ar, -45, 45) * (0.3 + i / n);
+  }
+  const steps = Math.ceil(dt / 0.008), h = dt / steps;
+  for (let s = 0; s < steps; s++) {
+    for (let i = 1; i <= n; i++) {
+      tailVel[i] += (push[i] - 140 * tailOff[i] - 7 * tailVel[i]) * h;
+      tailOff[i] += tailVel[i] * h;
+    }
+  }
+  for (let i = 1; i <= n; i++) if (!Number.isFinite(tailOff[i])) { tailOff[i] = 0; tailVel[i] = 0; }
+  // little moves of its own now and then
+  if (now > nextTailMove) {
+    nextTailMove = now + 2500 + Math.random() * 4000;
+    if (e !== 'sleep' && !tailGrab) {
+      const r = Math.random();
+      if (e === 'bored' && r < 0.4) { thumps = 3; nextThump = now; }                       // slap the floor
+      else if (r < 0.35) {                                                                  // tip twitch
+        const dir = Math.random() < 0.5 ? -1 : 1;
+        for (let i = n - 4; i <= n; i++) tailVel[i] += dir * 7;
+      } else if (r < 0.6) tailBoostUntil = now + 1800;                                     // big lazy swish
+      else if (r < 0.8) tailCurlUntil = now + 1500;                                        // curl up tight
+      else for (let i = 1; i <= n; i++) tailVel[i] -= 2.5 * (i / n);                       // flick up
+    }
+  }
+  if (thumps > 0 && now >= nextThump) {
+    for (let i = 3; i <= 8; i++) tailVel[i] -= 6;
+    thumps--; nextThump = now + 380;
+  }
+}
+function drawTail() {
+  const pts = tailPoints().map(p => tf(p[0], p[1]));
+  ctx.beginPath();
+  ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length - 1; i++) {
+    const mx = (pts[i][0] + pts[i + 1][0]) / 2, my = (pts[i][1] + pts[i + 1][1]) / 2;
+    ctx.quadraticCurveTo(pts[i][0], pts[i][1], mx, my);
+  }
+  ctx.lineTo(pts[pts.length - 1][0], pts[pts.length - 1][1]);
+  ctx.stroke();
+  tailScreen = pts;
+}
+function hitTail(px, py) {
+  return tailScreen.slice(1).some(p => Math.hypot(p[0] - px, p[1] - py) < 26);
+}
+function tailTipWorld() {
+  const p = tailScreen[tailScreen.length - 1];
+  return p ? s2w(p[0], p[1]) : [120, -60];
 }
 function drawEyes(mode) {
   const h = P.eyeH.x, w = P.eyeW.x;
@@ -418,6 +567,7 @@ const ACTS = {
     const x = a.dir * track(K, t), v = (a.dir * track(K, t + 0.05) - x) / 0.05;
     const moving = Math.min(1, Math.abs(v) / 15), ph = t * 10;
     o.ox = x;
+    Object.assign(o, { tailA: -0.05, tailC: -0.3, tailAmp: 0.12, tailSpd: 6 });
     o.rot = Math.sin(ph) * 0.08 * moving;
     o.oy = -Math.abs(Math.sin(ph)) * 5 * moving;
     if (moving > 0.2) o.gaze = [Math.sign(v) * 7, 1];
@@ -440,6 +590,7 @@ const ACTS = {
     }
     if (at(a, t, 1.3)) {
       P.sy.v -= 13; P.rot.v += 3; P.oy.v -= 140; P.earL.v += 10; P.earR.v += 10;
+      P.tailA.v -= 12;
       burst(0, -95, 7);
     }
     if (t >= 1.3 && t < 1.7) o.mode = 'squeeze';
@@ -452,6 +603,7 @@ const ACTS = {
     start(a) { a.fly = addProp(makeFly(-halfW() - 20, -240)); },
     step(t, o, a) {
       const f = a.fly;
+      Object.assign(o, { tailAmp: 0.15, tailSpd: 4 });                     // hunting swish
       [3.0, 4.6].forEach((h, i) => {
         if (at(a, t, h - 0.12, 's' + i)) P.sy.v -= 4;
         if (at(a, t, h, 'h' + i)) { P.oy.v -= 330; P.earL.v += 6; P.earR.v += 6; a.hopT = t; }
@@ -497,6 +649,7 @@ const ACTS = {
       if (b.dead) return false;
       look(o, b.x, b.y);
       o.perkL += 0.15; o.perkR += 0.15;
+      Object.assign(o, { tailAmp: 0.15, tailSpd: 4 });
       const edge = T.ox - 92 * (1 + b.y / 160);            // pet's left side at the ball's height
       const gap = edge - (b.x + b.r);
       if (b.walls && b.vx > 0 && gap < 45 && gap > 0) o.rot = -0.12;   // gets ready
@@ -512,12 +665,35 @@ const ACTS = {
     },
     cleanup(a) { a.ball.release(); } },
 
+  // 追尾巴：盯着尾巴，扑三下，转一圈追，最后转晕
+  chaseTail: { w: 1.6, step(t, o, a) {
+    const tip = tailTipWorld();
+    if (t < 0.8) {
+      look(o, tip[0], tip[1]);
+      o.perkL = o.perkR = 0.3; o.eyeH = 10;
+      Object.assign(o, { tailAmp: 0.22, tailSpd: 7 });
+    }
+    [0.9, 1.7, 2.5].forEach((h, i) => {
+      if (at(a, t, h, 'p' + i)) { P.sy.v -= 4; P.oy.v -= 260; P.rot.v += 5; P.ox.v += 120; P.tailA.v -= 10; }
+    });
+    if (t >= 0.8 && t < 3.2) {
+      o.rot = 0.25; o.ox = 10; o.gaze = [9, 3];
+      Object.assign(o, { tailAmp: 0.26, tailSpd: 9 });
+    }
+    if (at(a, t, 3.2)) P.spin.t += Math.PI * 2;
+    if (t >= 3.2 && t < 4.4) { o.gaze = [9, 0]; o.tailC = -0.12; }
+    if (at(a, t, 4.4)) dizzyUntil = performance.now() + 1500;
+    if (t >= 4.4) o.tailAmp = 0.1;
+    return t < 6;
+  } },
+
   // 跳舞
   dance: { w: 1.5, step(t, o, a) {
     const ph = t * Math.PI * 2 * 1.5, s = Math.sin(ph);
     o.rot = s * 0.13; o.ox = s * 6; o.oy = -Math.abs(Math.cos(ph)) * 7;
     o.perkL = 0.35 * s; o.perkR = -0.35 * s;
     o.mode = 'happy';
+    Object.assign(o, { tailA: -0.05, tailC: -0.3, tailAmp: 0.3, tailSpd: Math.PI * 2 * 1.5 });
     [0.3, 1.3, 2.3, 3.3].forEach((k, i) => { if (at(a, t, k)) note(i % 2 ? 70 : -70, -150); });
     return t < 4.2;
   } },
@@ -648,6 +824,17 @@ function update(now, dt) {
     case 'sleep':     o.mode = 'closed'; o.perkL = o.perkR = -0.58; o.amp = 0.035; o.spd = 1.0; o.glow = 0.38; break;
   }
   if (now < dizzyUntil) o.mode = 'dizzy';
+  // tail mood: base angle, curl, wag amount and speed
+  Object.assign(o, { tailA: 0, tailC: -0.26, tailAmp: 0.06, tailSpd: 1.6 });
+  switch (e) {
+    case 'happy':     Object.assign(o, { tailA: -0.06, tailC: -0.3, tailAmp: 0.14, tailSpd: 5 }); break;
+    case 'surprised': Object.assign(o, { tailA: -0.05, tailC: -0.36, tailAmp: 0.03, tailSpd: 14 }); break;  // flicks up hard
+    case 'curious':   Object.assign(o, { tailA: 0, tailC: -0.33, tailAmp: 0.05 }); break;
+    case 'bored':     Object.assign(o, { tailA: 0.02, tailC: -0.2, tailAmp: 0.18, tailSpd: 2.4 }); break;
+    case 'sleepy':    Object.assign(o, { tailA: 0.02, tailC: -0.17, tailAmp: 0.03, tailSpd: 1 }); break;
+    case 'sleep':     Object.assign(o, { tailA: 0.02, tailC: -0.13, tailAmp: 0.015, tailSpd: 0.8 }); break;  // low, tip just curled
+  }
+  if (o.mode === 'dizzy') Object.assign(o, { tailAmp: 0.3, tailSpd: 9 });
 
   // self-play
   if (act) {
@@ -705,6 +892,14 @@ function update(now, dt) {
     o.rot = clamp(dx * 0.004, -0.4, 0.4);
     o.sy = clamp(1 - dy * 0.004, 0.72, 1.38);
     o.eyeH = Math.max(o.eyeH, 10); o.perkL += 0.2; o.perkR += 0.2;
+    o.tailA = -o.rot * 1.2; o.tailAmp = 0.12; o.tailSpd = 6;
+  }
+  if (press && press.mode === 'squeeze') Object.assign(o, { tailA: -0.05, tailC: -0.36, tailAmp: 0.04, tailSpd: 12 });
+  if (tailGrab) {                                   // tail follows the finger, pet looks back at it
+    o.tailA = Math.atan2(tailGrab[1] - TAIL.root[1], tailGrab[0] - TAIL.root[0]);
+    o.tailC = -0.02; o.tailAmp = 0;
+    look(o, tailGrab[0] + T.ox, tailGrab[1] + T.oy);
+    o.perkR += 0.3; o.perkL -= 0.15; o.rot = 0.1;
   }
 
   // sleeping z's
@@ -721,11 +916,19 @@ function update(now, dt) {
   P.eyeH.t = o.eyeH; P.eyeW.t = o.eyeW;
   P.lx.t = o.gaze[0]; P.ly.t = o.gaze[1];
   P.cross.t = o.cross;
+  if (!tailGrab && now < tailBoostUntil) { o.tailAmp = Math.max(o.tailAmp, 0.24); o.tailSpd = Math.max(o.tailSpd, 3); }
+  if (!tailGrab && now < tailCurlUntil) o.tailC -= 0.12;
+  P.tailA.t = o.tailA; P.tailC.t = o.tailC;
+  const kTail = 1 - Math.exp(-dt * 4);
+  tailAmp = lerp(tailAmp, o.tailAmp, kTail);
+  tailSpd = lerp(tailSpd, o.tailSpd, kTail);
+  tailPhase += dt * tailSpd;
   P.glow.t = o.glow;
 
   // integrate
   const n = Math.ceil(dt / 0.008);
   for (let i = 0; i < n; i++) springs.forEach(s => s.step(dt / n));
+  tailPhysics(now, dt, e);
 
   // keep spin bounded once it settles
   if (Math.abs(P.spin.t - P.spin.x) < 0.01 && Math.abs(P.spin.v) < 0.05 && P.spin.t !== 0) {
@@ -762,8 +965,9 @@ function render(now, dt, o) {
     ctx.save();
     ctx.beginPath(); ctx.rect(0, 0, W, BY + 1.7 * U); ctx.clip();
   }
-  drawEar(EAR.L, P.earL.x, P.lenL.x);
-  drawEar(EAR.R, P.earR.x, P.lenR.x);
+  drawTail();
+  drawEar(-1, P.earL.x, P.lenL.x, col);   // inner ear block in the same warm white as the lines
+  drawEar(1, P.earR.x, P.lenR.x, col);
   drawBody();
   drawEyes(o.mode);
   if (o.clip) ctx.restore();
@@ -786,6 +990,7 @@ requestAnimationFrame(frame);
 
 // ---------- touch & mouse ----------
 const LONG_MS = 350, MOVE_PX = 10;
+function capture(ev) { try { cv.setPointerCapture(ev.pointerId); } catch {} }   // keep gestures working even if capture fails
 cv.addEventListener('pointerdown', ev => {
   const now = performance.now();
   pointer = { x: ev.clientX, y: ev.clientY, t: now };
@@ -794,11 +999,20 @@ cv.addEventListener('pointerdown', ev => {
   const wasAsleep = sleeping;
   poke(now);
   if (wasAsleep) return;
+  // the tail flicks away after a tap, so a quick second tap near the same spot still counts
+  const tailAgain = now - lastTailTap < 350 && Math.hypot(ev.clientX - lastTailPos[0], ev.clientY - lastTailPos[1]) < 60;
+  if (tailAgain || hitTail(ev.clientX, ev.clientY)) {
+    capture(ev);
+    press = { id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY,
+              t0: now, tail: true, mode: 'tailPending', travel: 0 };
+    P.tailA.v -= 4;                                   // flinch
+    return;
+  }
   if (!hitPet(ev.clientX, ev.clientY)) {
     P.earL.v += 4; P.earR.v += 4;                     // noticed something
     return;
   }
-  cv.setPointerCapture(ev.pointerId);
+  capture(ev);
   press = { id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY,
             t0: now, ear: hitEar(ev.clientX, ev.clientY), mode: 'pending', travel: 0 };
   const p = press;
@@ -812,6 +1026,15 @@ cv.addEventListener('pointermove', ev => {
   press.travel += Math.hypot(ev.clientX - press.x, ev.clientY - press.y);
   press.x = ev.clientX; press.y = ev.clientY;
   lastInteract = now;
+  if (press.tail) {
+    if (press.mode === 'tailPending' && Math.hypot(press.x - press.x0, press.y - press.y0) > MOVE_PX) press.mode = 'tailDrag';
+    if (press.mode === 'tailDrag') {
+      const [wx, wy] = s2w(press.x, press.y);
+      tailGrab = [wx - T.ox, wy - T.oy];
+      if (press.travel > 260) setExpr('happy', 600); else setExpr('curious', 400);
+    }
+    return;
+  }
   if (press.mode === 'pending' && Math.hypot(press.x - press.x0, press.y - press.y0) > MOVE_PX) {
     clearTimeout(press.timer);
     press.mode = press.ear ? 'pet' : 'drag';
@@ -827,6 +1050,20 @@ function endPress(ev) {
   const now = performance.now(), p = press;
   clearTimeout(p.timer);
   press = null;
+  if (p.tail) {
+    tailGrab = null;
+    if (p.mode === 'tailDrag') { P.tailA.v += 7; setExpr('happy', 900); }       // springs back with a wobble
+    else if (ev.type === 'pointerup') {
+      if (now - lastTailTap < 320) { lastTailTap = -1e9; startAct('chaseTail'); }
+      else {                                          // startled: looks round at it
+        lastTailTap = now; lastTailPos = [p.x, p.y];
+        setExpr('surprised', 650);
+        P.tailA.v -= 9; P.earL.v += 6; P.earR.v += 6; P.rot.v += 2;
+        pointer = { x: p.x, y: p.y, t: now };
+      }
+    }
+    return;
+  }
   if (p.mode === 'squeeze') {                         // pop back up
     P.sy.v += 9; P.oy.v -= 320; setExpr('happy', 900);
   } else if (p.mode === 'drag') {                     // springs wobble home on their own
@@ -847,6 +1084,7 @@ function endPress(ev) {
 }
 cv.addEventListener('pointerup', endPress);
 cv.addEventListener('pointercancel', endPress);
+cv.addEventListener('lostpointercapture', () => { if (!press) tailGrab = null; });
 document.addEventListener('gesturestart', e => e.preventDefault());
 
 // ---------- microphone ----------
@@ -886,6 +1124,7 @@ function micTick(now) {
     lastInteract = now;
     P.sy.v -= 2.5 + rms * 12;
     P.earL.v += 2.5; P.earR.v += 2.5;
+    P.tailA.v -= 3 + rms * 10;
   }
 }
 
@@ -910,6 +1149,7 @@ function onMotion(e) {
     lastShake = now;
     poke(now);
     P.rot.v += (Math.random() - 0.5) * 6;
+    P.tailA.v += (Math.random() - 0.5) * 14;
     if (shakeCount > 4) dizzyUntil = now + 2200;
   } else if (m > 3.5 && now - lastShake > 400) {      // knock on the desk
     lastShake = now;
