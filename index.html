@@ -820,8 +820,8 @@ function update(now, dt) {
     case 'surprised': o.eyeH = 12; o.perkL = o.perkR = 0.34; o.len = 1.15; break;
     case 'curious':   o.rot = -0.17; o.perkL = 0.38; o.perkR = -0.5; break;
     case 'bored':     o.eyeH = 6; o.perkL = o.perkR = -0.15; break;
-    case 'sleepy':    o.eyeH = 2.4; o.eyeW = 4; o.perkL = o.perkR = -0.4; o.amp = 0.02; o.spd = 1.4; o.glow = 0.75; break;
-    case 'sleep':     o.mode = 'closed'; o.perkL = o.perkR = -0.58; o.amp = 0.035; o.spd = 1.0; o.glow = 0.38; break;
+    case 'sleepy':    o.eyeH = 2.4; o.eyeW = 4; o.perkL = o.perkR = -0.25; o.len = 0.86; o.amp = 0.02; o.spd = 1.4; o.glow = 0.75; break;
+    case 'sleep':     o.mode = 'closed'; o.perkL = o.perkR = -0.3; o.len = 0.7; o.amp = 0.035; o.spd = 1.0; o.glow = 0.38; break;  // ears folded small
   }
   if (now < dizzyUntil) o.mode = 'dizzy';
   // tail mood: base angle, curl, wag amount and speed
