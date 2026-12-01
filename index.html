@@ -161,6 +161,21 @@ const springs = Object.values(P);
 const now0 = performance.now();
 let lastInteract = now0;
 let sleeping = false;
+// Naps: it dozes off when left alone, but wakes up by itself after a while,
+// gets up, plays for a bit, then gets sleepy again. Longer naps at night.
+let sleepUntil = 0, wakeQueued = false, nextSleepTwitch = 0;
+const NAP_MIN = { day: [2, 4], night: [6, 12] };       // nap length range, minutes
+function fallAsleep(now) {
+  sleeping = true;
+  const [a, b] = isNight() ? NAP_MIN.night : NAP_MIN.day;
+  sleepUntil = now + (a + Math.random() * (b - a)) * 60000;
+  nextSleepTwitch = now + 6000 + Math.random() * 6000;
+}
+function wakeNaturally(now) {
+  sleeping = false;
+  lastInteract = now;                                  // a fresh awake stretch before it gets sleepy again
+  wakeQueued = true;                                   // the wake-up routine starts this frame
+}
 let expr = 'normal', exprUntil = 0;
 let blinkUntil = 0, nextBlink = now0 + 2500;
 let nextWander = now0 + 1500, wanderX = 0, wanderY = 0;
@@ -190,7 +205,12 @@ function isNight() {
 function baseExpr(now) {
   const idle = (now - lastInteract) / 1000;
   const k = isNight() ? 0.35 : 1;
-  if (sleeping || idle > 300 * k) { sleeping = true; return 'sleep'; }
+  if (!sleeping && idle > 300 * k) fallAsleep(now);
+  if (sleeping) {
+    if (now < sleepUntil) return 'sleep';
+    wakeNaturally(now);
+    return 'normal';
+  }
   if (idle > 150 * k) return 'sleepy';
   if (idle > 45 * k) return 'bored';
   return 'normal';
@@ -1066,6 +1086,16 @@ function update(now, dt) {
     o.perkR += 0.3; o.perkL -= 0.15; o.rot = 0.1;
   }
 
+  // wake-up routine, and small movements while asleep so it never looks frozen
+  if (wakeQueued) { wakeQueued = false; startAct('wakeUp'); }
+  if (e === 'sleep' && now > nextSleepTwitch) {
+    const r = Math.random();
+    if (r < 0.35) (Math.random() < 0.5 ? P.earL : P.earR).v += 4;           // ear twitch
+    else if (r < 0.65) tailKick(4 + Math.random() * 4);                     // tail tip flick
+    else if (r < 0.85) { P.ox.v += (Math.random() - 0.5) * 60; P.rot.v += (Math.random() - 0.5) * 1.2; P.sy.v -= 1.5; }   // shifts in its sleep
+    else P.sy.v += 2.5;                                                     // a deep breath
+    nextSleepTwitch = now + 6000 + Math.random() * 9000;
+  }
   // sleeping z's
   if (e === 'sleep' && now > nextZ) {
     const [hx, hy] = tf(30, -165);
@@ -1631,6 +1661,24 @@ Object.assign(ACTS, {
     }
     return t < 6.2;
   } },
+});
+
+// Waking up by itself: groggy heavy blinks, ears come up, a big yawning
+// stretch, then a look around before it goes back to playing.
+Object.assign(ACTS, {
+  wakeUp: { w: 0, step(t, o, a) {
+    if (t < 1.4) {
+      o.mode = 'closed';
+      if (t > 0.5 && (t % 0.45) > 0.25) { o.mode = 'line'; o.eyeH = 2.5; }   // eyes keep drooping shut
+      o.perkL = o.perkR = lerp(-0.3, 0.05, seg(t, 0.3, 1.4));
+      o.sy = 0.96;
+      Object.assign(o, { tailAmp: 0.02, tailSpd: 0.8 });
+      return true;
+    }
+    a.yawn = true;
+    return ACTS.stretch.step(t - 1.4, o, a);
+  },
+  cleanup(a, natural) { if (natural) queuedAct = 'lookAround'; } },
 });
 
 // Per frame: hunger, watching food, catching it, going to eat it.
