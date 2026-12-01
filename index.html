@@ -273,6 +273,7 @@ function drawEar(side, perk, len, col) {
 // Leaves the middle of the bottom edge heading down, turns to run along the
 // floor just under the body, and curls up past the right-hand corner.
 const TAIL = { root: [0, -6], n: 16, seg: 10, drop: 1.2, early: 0.3, earlyK: 0.27, curlK: 0.5 };
+const TAIL_EXIT = 4;          // tail point where it has come out from under the body
 let tailPhase = 0, tailAmp = 0.06, tailSpd = 1.6;
 // Per-segment bend on top of the pose, each with its own little spring, so the
 // tail lags behind the body (hops, spins, walking) and can twitch on its own.
@@ -281,6 +282,10 @@ const tailAng = new Float32Array(TAIL.n + 1);      // last drawn segment angles
 let lastBodyV = [0, 0, 0];
 let nextTailMove = now0 + 3000, tailBoostUntil = 0, tailCurlUntil = 0, thumps = 0, nextThump = 0;
 let tailGrab = null;          // finger position (local units) while the tail is held
+let tailGrabIdx = 0;          // which tail point the finger holds
+let tailLocal = [];           // last tail points in local units
+let tailStretch = 1, tailPull = [0, 0];   // how far the held tail is stretched, and how hard it tugs the body
+let tailRelax = 1, tailRelaxIdx = 0;      // after letting go, the stretched part snaps back to length
 let tailScreen = [];          // last drawn points in screen px, for hit testing
 function tailPoints() {
   const len = clamp((halfW() - 60) / 100, 0.65, 1);   // shorter on a narrow portrait screen
@@ -295,14 +300,76 @@ function tailPoints() {
     a += tailAmp * Math.pow(k, 1.4) * (Math.sin(tailPhase - i * 0.5) + 0.35 * Math.sin(tailPhase * 1.7 - i * 0.8)) * 0.7;
     a += tailOff[i];
     tailAng[i] = a;
-    x += Math.cos(a) * TAIL.seg * len;
-    y += Math.sin(a) * TAIL.seg * len;
+    const segL = TAIL.seg * len * (i <= tailRelaxIdx ? tailRelax : 1);
+    x += Math.cos(a) * segL;
+    y += Math.sin(a) * segL;
     pts.push([x, y]);
   }
+  if (tailGrab && tailGrabIdx > 0) {
+    solveGrab(pts, TAIL.seg * len);
+    for (let i = 1; i < pts.length; i++) tailAng[i] = Math.atan2(pts[i][1] - pts[i - 1][1], pts[i][0] - pts[i - 1][0]);
+  }
+  tailLocal = pts;
   return pts;
+}
+// The held point sticks to the finger: a few FABRIK passes keep the segments
+// between it and the (fixed) root at their length, and the rest trails behind.
+function placeSeg(pts, i, j, L) {
+  const dx = pts[i][0] - pts[j][0], dy = pts[i][1] - pts[j][1], d = Math.hypot(dx, dy) || 1;
+  pts[i] = [pts[j][0] + dx / d * L, pts[j][1] + dy / d * L];
+}
+function solveGrab(pts, L) {
+  const last = pts.length - 1;
+  // The tail keeps its path under the body and along the floor up to the body's
+  // corner, and only bends toward the finger from there, so it wraps round the
+  // body instead of cutting behind it.
+  let corner = pts.findIndex((p, i) => i >= TAIL_EXIT && p[0] > 82);
+  if (corner < 0) corner = TAIL_EXIT;
+  const anchor = Math.max(0, Math.min(corner, Math.min(tailGrabIdx, last) - 1)), root = pts[anchor].slice();
+  const dx = tailGrab[0] - root[0], dy = tailGrab[1] - root[1], dist = Math.hypot(dx, dy) || 1;
+  // Like a rope: pull further and more tail slides through the fingers, so the
+  // held point moves toward the tip instead of the tail jamming.
+  const g = clamp(Math.max(tailGrabIdx, anchor + Math.ceil(dist / (L * 1.15))), anchor + 1, last);
+  // Once the whole tail is out, it stretches a little (up to 1.7x), then tugs the body.
+  const reach = (g - anchor) * L;
+  tailStretch = clamp(dist / reach, 1, 1.7);
+  const over = Math.max(0, dist - reach * 1.7);
+  tailPull = [dx / dist * Math.min(over, 60), dy / dist * Math.min(over, 60)];
+  const Lg = L * tailStretch;
+  for (let it = 0; it < 8; it++) {
+    pts[g] = tailGrab.slice();
+    for (let i = g - 1; i >= anchor; i--) placeSeg(pts, i, i + 1, Lg);
+    pts[anchor] = root.slice();
+    for (let i = anchor + 1; i <= g; i++) placeSeg(pts, i, i - 1, Lg);
+  }
+  for (let i = g + 1; i < pts.length; i++) placeSeg(pts, i, i - 1, L);
+}
+// Exact inverse of tf(): screen px -> the pet's local units.
+function toLocalExact(px, py) {
+  const x2 = (px - BX) / U - T.ox, y2 = (py - BY) / U - T.oy;
+  const cy = -60 * T.sy, dy = y2 - cy, c = Math.cos(T.r), s = Math.sin(T.r);
+  return [(x2 * c + dy * s) / T.sx, (-x2 * s + dy * c + cy) / T.sy];
+}
+// Let go: hand the held shape to the per-segment springs so the tail whips
+// back into its pose instead of jumping.
+function releaseTail() {
+  const held = tailLocal.map(p => p.slice());
+  tailRelax = tailStretch; tailRelaxIdx = tailGrabIdx;
+  tailGrab = null; tailStretch = 1; tailPull = [0, 0];
+  tailOff.fill(0); tailVel.fill(0);
+  const pose = tailPoints();
+  const wrap = d => Math.atan2(Math.sin(d), Math.cos(d));
+  let prev = 0;
+  for (let i = 1; i <= TAIL.n && i < held.length; i++) {
+    const ha = Math.atan2(held[i][1] - held[i - 1][1], held[i][0] - held[i - 1][0]);
+    const pa = Math.atan2(pose[i][1] - pose[i - 1][1], pose[i][0] - pose[i - 1][0]);
+    const d = wrap(ha - pa);
+    tailOff[i] = wrap(d - prev); prev = d;
+  }
 }
 function tailPhysics(now, dt, e) {
   if (!(dt > 0)) return;                            // two frames with the same timestamp
+  tailRelax = 1 + (tailRelax - 1) * Math.exp(-dt * 14);
   // inertia: when the body accelerates, each segment is pushed the other way
   const ax = (P.ox.v - lastBodyV[0]) / dt, ay = (P.oy.v - lastBodyV[1]) / dt;
   const ar = (P.rot.v + P.spin.v - lastBodyV[2]) / dt;
@@ -895,9 +962,10 @@ function update(now, dt) {
     o.tailA = -o.rot * 1.2; o.tailAmp = 0.12; o.tailSpd = 6;
   }
   if (press && press.mode === 'squeeze') Object.assign(o, { tailA: -0.05, tailC: -0.36, tailAmp: 0.04, tailSpd: 12 });
-  if (tailGrab) {                                   // tail follows the finger, pet looks back at it
-    o.tailA = Math.atan2(tailGrab[1] - TAIL.root[1], tailGrab[0] - TAIL.root[0]);
-    o.tailC = -0.02; o.tailAmp = 0;
+  if (tailGrab) {                                   // tail held under the finger, pet looks back at it
+    o.tailAmp = 0;
+    o.ox += tailPull[0] * 0.5; o.oy += Math.min(0, tailPull[1]) * 0.15;   // gets dragged along
+    if (tailStretch > 1.35) { o.mode = 'squeeze'; o.perkL = o.perkR = -0.3; }  // that's too far!
     look(o, tailGrab[0] + T.ox, tailGrab[1] + T.oy);
     o.perkR += 0.3; o.perkL -= 0.15; o.rot = 0.1;
   }
@@ -1005,7 +1073,12 @@ cv.addEventListener('pointerdown', ev => {
     capture(ev);
     press = { id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY,
               t0: now, tail: true, mode: 'tailPending', travel: 0 };
-    P.tailA.v -= 4;                                   // flinch
+    let best = 2, bestD = Infinity;
+    tailScreen.forEach((q, i) => {
+      const d = Math.hypot(q[0] - ev.clientX, q[1] - ev.clientY);
+      if (i >= 2 && d < bestD) { bestD = d; best = i; }
+    });
+    tailGrabIdx = best;
     return;
   }
   if (!hitPet(ev.clientX, ev.clientY)) {
@@ -1029,8 +1102,7 @@ cv.addEventListener('pointermove', ev => {
   if (press.tail) {
     if (press.mode === 'tailPending' && Math.hypot(press.x - press.x0, press.y - press.y0) > MOVE_PX) press.mode = 'tailDrag';
     if (press.mode === 'tailDrag') {
-      const [wx, wy] = s2w(press.x, press.y);
-      tailGrab = [wx - T.ox, wy - T.oy];
+      tailGrab = toLocalExact(press.x, press.y);
       if (press.travel > 260) setExpr('happy', 600); else setExpr('curious', 400);
     }
     return;
@@ -1051,8 +1123,8 @@ function endPress(ev) {
   clearTimeout(p.timer);
   press = null;
   if (p.tail) {
-    tailGrab = null;
-    if (p.mode === 'tailDrag') { P.tailA.v += 7; setExpr('happy', 900); }       // springs back with a wobble
+    if (p.mode !== 'tailDrag') tailGrab = null;
+    if (p.mode === 'tailDrag') { releaseTail(); setExpr('happy', 900); }       // whips back into place
     else if (ev.type === 'pointerup') {
       if (now - lastTailTap < 320) { lastTailTap = -1e9; startAct('chaseTail'); }
       else {                                          // startled: looks round at it
