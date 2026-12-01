@@ -270,9 +270,10 @@ function drawEar(side, perk, len, col) {
 // A chain of short segments starting inside the body's lower right corner (so
 // the head hides its root). Each segment turns by the curl, plus a travelling
 // sine wave for wagging that grows toward the tip.
-// Leaves the middle of the bottom edge heading down, turns to run along the
-// floor just under the body, and curls up past the right-hand corner.
-const TAIL = { root: [0, -6], n: 16, seg: 10, drop: 1.2, early: 0.3, earlyK: 0.27, curlK: 0.5 };
+// Leaves the middle of the bottom edge heading down, then bends upward the
+// whole way in one smooth arc (no straight run), curling hardest at the tip
+// as it rises past the right-hand corner.
+const TAIL = { root: [0, -6], n: 16, seg: 10, drop: 1.3, early: 0.3, earlyK: 0.25 };
 const TAIL_EXIT = 4;          // tail point where it has come out from under the body
 let tailPhase = 0, tailAmp = 0.06, tailSpd = 1.6;
 // Per-segment bend on top of the pose, each with its own little spring, so the
@@ -294,8 +295,11 @@ function tailPoints() {
   let a = P.tailA.x + TAIL.drop, x = TAIL.root[0], y = TAIL.root[1];
   for (let i = 1; i <= TAIL.n; i++) {
     const k = i / TAIL.n;
-    if (k <= TAIL.earlyK) a -= TAIL.early;                                     // drop out, then level off
-    if (k > TAIL.curlK) a += P.tailC.x * (k - TAIL.curlK) / (1 - TAIL.curlK) * 2.2;  // curl up toward the tip
+    if (k <= TAIL.earlyK) a -= TAIL.early;                                     // drop out from under the body
+    else {                                                                     // a steady bend that grows toward the tip
+      const u = (k - TAIL.earlyK) / (1 - TAIL.earlyK);
+      a += 0.5 * P.tailC.x * (0.35 + Math.pow(u, 1.6) * 2.4);
+    }
     // two waves travelling down the tail, growing toward the tip
     a += tailAmp * Math.pow(k, 1.4) * (Math.sin(tailPhase - i * 0.5) + 0.35 * Math.sin(tailPhase * 1.7 - i * 0.8)) * 0.7;
     a += tailOff[i];
