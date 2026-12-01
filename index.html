@@ -267,14 +267,16 @@ function drawEar(side, perk, len, col) {
   ctx.fill();
 }
 // ---------- tail ----------
-// A chain of short segments starting inside the body's lower right corner (so
-// the head hides its root). Each segment turns by the curl, plus a travelling
-// sine wave for wagging that grows toward the tip.
-// Leaves the middle of the bottom edge heading down, then bends upward the
-// whole way in one smooth arc (no straight run), curling hardest at the tip
-// as it rises past the right-hand corner.
-const TAIL = { root: [0, -6], n: 16, seg: 10, drop: 1.3, early: 0.3, earlyK: 0.25 };
-const TAIL_EXIT = 4;          // tail point where it has come out from under the body
+// A chain of short segments whose root hides inside the body. It slips out
+// under the bottom edge at a slant, and its bend changes smoothly all the way
+// along (no kinks, no straight run): a turn that fades out after leaving the
+// body, a gentle sag under it, then a curl that builds toward the tip. It
+// passes well below the body's bottom-right corner so the lines never touch.
+const TAIL = { root: [-16, -3], n: 24, seg: 170 / 24, drop: 1.0,
+               early: 0.45, tau: 0.13,    // turn after leaving the body, fading with k
+               mid: 0.08, pw: 2.4 };      // gentle sag, then curl growing as k^pw
+const SEG_K = TAIL.seg / 10;  // per-segment terms were tuned for 10-unit segments
+const TAIL_EXIT = 6;          // tail point where it has come out from under the body
 let tailPhase = 0, tailAmp = 0.06, tailSpd = 1.6;
 // Per-segment bend on top of the pose, each with its own little spring, so the
 // tail lags behind the body (hops, spins, walking) and can twitch on its own.
@@ -295,13 +297,10 @@ function tailPoints() {
   let a = P.tailA.x + TAIL.drop, x = TAIL.root[0], y = TAIL.root[1];
   for (let i = 1; i <= TAIL.n; i++) {
     const k = i / TAIL.n;
-    if (k <= TAIL.earlyK) a -= TAIL.early;                                     // drop out from under the body
-    else {                                                                     // a steady bend that grows toward the tip
-      const u = (k - TAIL.earlyK) / (1 - TAIL.earlyK);
-      a += 0.5 * P.tailC.x * (0.35 + Math.pow(u, 1.6) * 2.4);
-    }
+    a += (-TAIL.early * Math.exp(-k / TAIL.tau)                                  // turn out from under the body
+          + 0.5 * P.tailC.x * (TAIL.mid + Math.pow(k, TAIL.pw) * 2.4)) * SEG_K;   // sag, then curl up
     // two waves travelling down the tail, growing toward the tip
-    a += tailAmp * Math.pow(k, 1.4) * (Math.sin(tailPhase - i * 0.5) + 0.35 * Math.sin(tailPhase * 1.7 - i * 0.8)) * 0.7;
+    a += tailAmp * Math.pow(k, 1.4) * (Math.sin(tailPhase - i * 0.5 * SEG_K) + 0.35 * Math.sin(tailPhase * 1.7 - i * 0.8 * SEG_K)) * 0.7 * SEG_K;
     a += tailOff[i];
     tailAng[i] = a;
     const segL = TAIL.seg * len * (i <= tailRelaxIdx ? tailRelax : 1);
@@ -382,7 +381,7 @@ function tailPhysics(now, dt, e) {
   const push = new Float32Array(n + 1);
   for (let i = 1; i <= n; i++) {
     const a = tailAng[i];
-    push[i] = clamp(0.003 * (ax * Math.sin(a) - ay * Math.cos(a)) - 0.02 * ar, -45, 45) * (0.3 + i / n);
+    push[i] = clamp(0.003 * (ax * Math.sin(a) - ay * Math.cos(a)) - 0.02 * ar, -45, 45) * (0.3 + i / n) * SEG_K;
   }
   const steps = Math.ceil(dt / 0.008), h = dt / steps;
   for (let s = 0; s < steps; s++) {
@@ -400,14 +399,14 @@ function tailPhysics(now, dt, e) {
       if (e === 'bored' && r < 0.4) { thumps = 3; nextThump = now; }                       // slap the floor
       else if (r < 0.35) {                                                                  // tip twitch
         const dir = Math.random() < 0.5 ? -1 : 1;
-        for (let i = n - 4; i <= n; i++) tailVel[i] += dir * 7;
+        for (let i = n - 6; i <= n; i++) tailVel[i] += dir * 7 * SEG_K;
       } else if (r < 0.6) tailBoostUntil = now + 1800;                                     // big lazy swish
       else if (r < 0.8) tailCurlUntil = now + 1500;                                        // curl up tight
-      else for (let i = 1; i <= n; i++) tailVel[i] -= 2.5 * (i / n);                       // flick up
+      else for (let i = 1; i <= n; i++) tailVel[i] -= 2.5 * (i / n) * SEG_K;               // flick up
     }
   }
   if (thumps > 0 && now >= nextThump) {
-    for (let i = 3; i <= 8; i++) tailVel[i] -= 6;
+    for (let i = 5; i <= 12; i++) tailVel[i] -= 6 * SEG_K;
     thumps--; nextThump = now + 380;
   }
 }
